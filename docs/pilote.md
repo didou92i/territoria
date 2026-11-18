@@ -1,6 +1,6 @@
 # Pilote sur un poste : fiche de recette
 
-Un ou deux agents essaient TerritorIA **0.2.2** pendant **2 à 4 semaines** sur le poste individuel retenu par la collectivité. La DSI consigne la recette technique et les agents valident les fichiers qu’ils ont réellement ouverts.
+Un ou deux agents essaient TerritorIA **0.2.3** pendant **2 à 4 semaines** sur le poste individuel retenu par la collectivité. La DSI consigne la recette technique et les agents valident les fichiers qu’ils ont réellement ouverts.
 
 ## Le poste
 
@@ -48,7 +48,7 @@ Pour chaque essai, noter le résultat, la durée et toute correction nécessaire
 
 | Parcours | Ce que l’agent vérifie |
 |---|---|
-| Arrêté | Rédiger un arrêté temporaire et poser une question de suivi. Ouvrir le Word et vérifier la collectivité, le signataire, les dates, les visas et le service chargé de l’exécution. |
+| Arrêté | Rédiger un arrêté temporaire de stationnement en précisant « La maire signe » et le service chargé de poser, entretenir et retirer la signalisation. Ouvrir le Word, vérifier le titre, la signature, ces trois attributions, la collectivité, les dates et les visas. Poser une question de suivi et rouvrir le même Word. |
 | Délibération avec vote | Saisir par exemple 15 membres en exercice, 11 présents, 1 pouvoir, puis 8 pour, 3 contre et 1 abstention. Comparer chaque effectif et chaque voix au Word final. |
 | Réponse sourcée | Importer des pièces de référence, poser une question dont la réponse est connue, ouvrir la source citée et retrouver le passage qui justifie la réponse. |
 | Dossier anonymisé | Placer un nom fictif dans le corps et l’objet d’une délibération. Après masquage et validation, ouvrir le PDF, l’index HTML et le CSV du ZIP. Vérifier la disparition du nom et la conservation du dispositif et des annexes attendues. [Guide de publication](publication.md) |
