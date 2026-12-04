@@ -49,7 +49,7 @@ Pour chaque essai, noter le résultat, la durée et toute correction nécessaire
 | Parcours | Ce que l’agent vérifie |
 |---|---|
 | Arrêté | Rédiger un arrêté temporaire de stationnement en précisant « La maire signe » et le service chargé de poser, entretenir et retirer la signalisation. Ouvrir le Word, vérifier le titre, la signature, ces trois attributions, la collectivité, les dates et les visas. Poser une question de suivi et rouvrir le même Word. |
-| Délibération avec vote | Saisir par exemple 15 membres en exercice, 11 présents, 1 pouvoir, puis 8 pour, 3 contre et 1 abstention. Comparer chaque effectif et chaque voix au Word final. |
+| Délibération avec vote | Saisir par exemple 15 membres en exercice, 11 présents, 1 pouvoir, puis 8 pour, 3 contre et 1 abstention. Comparer chaque effectif et chaque voix au Word final. Reprendre le numéro au dépôt du Word signé et vérifier les valeurs du CSV (15 membres, 12 votants si saisis, 8 pour, 3 contre, 1 abstention). |
 | Réponse sourcée | Importer des pièces de référence, poser une question dont la réponse est connue, ouvrir la source citée et retrouver le passage qui justifie la réponse. |
 | Dossier anonymisé | Placer un nom fictif dans le corps et l’objet d’une délibération. Après masquage et validation, ouvrir le PDF, l’index HTML et le CSV du ZIP. Vérifier la disparition du nom et la conservation du dispositif et des annexes attendues. [Guide de publication](publication.md) |
 | Registre | Attribuer un numéro à un acte et le retrouver dans l’export CSV. |

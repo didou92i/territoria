@@ -112,3 +112,42 @@ test('l’index seul suit les droits et les statuts et télécharge le ZIP sans 
   assert.deepEqual(ui.requetes,[['/api/publications/dossier',{ids:[]}]]);
   assert.deepEqual(ui.fichiers,['index-publication.zip']);
 });
+
+test('reprendre le numéro et les votes, puis déposer le Word signé avec les données relues', async()=>{
+  const ui=interfacePublication();
+  ui.ctx.URLSearchParams=URLSearchParams;
+  const numero='D / 023', fichier={name:'deliberation-signee.docx'};
+  const depot=ui.controle('#publication-depot-form');
+  const section={hidden:false,disabled:false};
+  depot.querySelector=()=>section;
+  depot.elements={
+    numero:{value:''},type:{value:'arrete'},objet:{value:''},date_acte:{value:'2026-12-04'},matiere:{value:'3.2'},
+    fichier:{files:[fichier],focus(){}}, vote_effectif:{value:''},vote_reel:{value:''},vote_pour:{value:''},
+    vote_contre:{value:''},vote_abstention:{value:''}
+  };
+  depot.id='publication-depot-form';
+  let envoi;
+  ui.ctx.fetch=async(url,options)=>{
+    if(url.startsWith('/api/publications/registre?')){
+      assert.equal(new URLSearchParams(url.split('?')[1]).get('numero'),numero);
+      return {ok:true,json:async()=>({numero,type:'deliberation',objet:'Délibération de recette',
+        votes:{effectif:15,reel:12,pour:8,contre:0,abstention:4}})};
+    }
+    envoi={url,options};
+    return {ok:true,json:async()=>({id:'publ-test'})};
+  };
+  ui.run('openPublication=async()=>{}');
+  await ui.ecoutes.submit[0]({preventDefault(){},target:{id:'publication-registre-form',elements:{numero:{value:numero}}}});
+  assert.equal(depot.elements.numero.value,numero);
+  assert.equal(depot.elements.objet.value,'Délibération de recette');
+  assert.equal(depot.elements.vote_contre.value,0);
+  assert.equal(section.hidden,false);
+  depot.elements.vote_abstention.value='';
+  await ui.ecoutes.submit[0]({preventDefault(){},target:depot});
+  assert.equal(envoi.options.body,fichier);
+  const params=new URLSearchParams(envoi.url.split('?')[1]);
+  assert.equal(params.get('numero'),numero);
+  assert.equal(params.get('vote_contre'),'0');
+  assert.equal(params.get('vote_reel'),'12');
+  assert.equal(params.has('vote_abstention'),false);
+});

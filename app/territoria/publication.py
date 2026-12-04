@@ -16,7 +16,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import anonymisation, nomenclature
+from . import anonymisation, deliberations_seance, nomenclature
 from .base.connexion import ouvrir
 
 STATUTS = ('a_relire', 'valide', 'publie')
@@ -25,6 +25,7 @@ SOURCES = ('registre', 'depot')
 CATEGORIES = ('nom', 'adresse', 'telephone', 'courriel', 'naissance', 'nir', 'iban', 'immatriculation', 'manuel')
 ORIGINES = ('regle', 'ia', 'manuel')
 VOTES = ('effectif', 'reel', 'pour', 'contre', 'abstention')
+_MENTIONS_VOTES = dict(zip(VOTES, ('exercice', 'votants', 'pour', 'contre', 'abstentions')))
 MESSAGE_PUBLIE = 'Cet acte est publié : il ne se modifie plus.'
 MESSAGE_RETIRE = 'Cet acte a été retiré de la publication : il ne se modifie plus.'
 MOTIF_MAX = 300
@@ -201,6 +202,36 @@ def entree_du_registre(base: Path, numero: str) -> dict:
     if not ligne:
         raise LookupError(numero)
     return dict(ligne)
+
+
+def votes_du_registre(donnees_dir: Path, ident: str) -> dict:
+    """Relit les nombres du projet numéroté, qui sont à confirmer sur le Word signé."""
+    if not _ACTE.fullmatch(ident):
+        return {}
+    try:
+        fiche = json.loads((Path(donnees_dir) / 'arretes' / (ident + '.json')).read_text(encoding='utf-8'))
+        document = fiche['document']
+        texte = '\n'.join([*document.get('preambule', []), document.get('vote', '')])
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return {}
+    mentions = deliberations_seance.relever(texte)
+    return {cle: mentions[mention] for cle, mention in _MENTIONS_VOTES.items() if mention in mentions}
+
+
+def votes_du_depot(champs: dict) -> dict:
+    """Valide les cinq champs facultatifs du formulaire de dépôt du document signé."""
+    votes = {}
+    for cle in VOTES:
+        valeur = champs.get('vote_' + cle, '')
+        if valeur == '':
+            continue
+        if not re.fullmatch(r'[0-9]+', valeur):
+            raise ValueError('Les votes doivent être des nombres entiers à partir de zéro.')
+        votes[cle] = int(valeur)
+    erreur = deliberations_seance.incoherence({_MENTIONS_VOTES[cle]: nombre for cle, nombre in votes.items()})
+    if erreur:
+        raise ValueError(erreur)
+    return votes
 
 
 def _date(valeur) -> str:

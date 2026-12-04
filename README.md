@@ -132,7 +132,7 @@ navigateur → TerritorIA (conteneur) → n8n (conteneur) → TerritorIA (API in
 
 ## État du projet
 
-La version 0.2.3 du pilote individuel reprend dans le Word des arrêtés de stationnement la désignation explicite de la maire et les services chargés de la pose, de l’entretien et du retrait de la signalisation.
+La version 0.2.3 du pilote individuel reprend la signataire indiquée et les services chargés de la signalisation dans le Word des arrêtés de stationnement. Au dépôt du Word signé d’une délibération, TerritorIA propose de reprendre le numéro et les votes disponibles dans le registre pour préparer le fichier national.
 
 - **Fonctionne** : tout ce que décrit le tableau « Ce que fait TerritorIA » ci-dessus.
 - **Pas encore** : enregistrement en direct, courriers au papier à en-tête, mode équipe.

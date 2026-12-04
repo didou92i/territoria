@@ -15,17 +15,17 @@ Dans **Administration › Collectivité** (administrateur) :
 
 ## Le parcours
 
-1. **Ajouter un acte**, page Publication :
-   - **un acte du registre** : son numéro (celui attribué par TerritorIA), la date de l'acte et, pour une délibération,
-     sa matière ;
-   - ou **la version signée** : le fichier texte (Word ou PDF dont le contenu est entièrement restituable), le type, le numéro, la date, l'objet et la matière.
+1. **Ajouter un acte**, page Publication : déposez la **version signée** (Word ou PDF dont le contenu est entièrement
+   restituable) et renseignez le type, le numéro, la date, l'objet et, pour une délibération, la matière.
+   Si TerritorIA a numéroté le projet, indiquez ce numéro dans **Reprendre du registre**. Vérifiez le numéro, l'objet
+   et les votes repris à partir de la version signée. Les champs du vote sont facultatifs, et un zéro saisi est exporté.
    Un dépôt contenant un plan, une image ou une présentation que l’export ne peut restituer est refusé. Préservez les annexes et traitez ces dossiers dans le circuit de publication de la collectivité.
 2. **Repérer les données personnelles** : TerritorIA propose les passages à masquer :
    - par des règles sûres : courriels, téléphones, adresses, dates de naissance, n° de sécurité sociale, IBAN,
      immatriculations. Une adresse n'est cochée d'office que si elle suit une personne (« demeurant », « M. ») : celle
      d'un arrêté de police (« au droit du 4 rue de la République ») reste visible, sauf si vous la cochez ;
-   - avec un modèle local configuré, les noms de personnes, gardés seulement s'ils figurent dans l'acte, et le nom de famille seul (« M.
-     MARTIN » plus bas). Les particuliers sont cochés ; les élus et les agents, dont le nom se publie en principe, sont
+   - avec un modèle local configuré, les noms de personnes présents dans l'acte, y compris les patronymes employés
+     avec une civilité (« M. MARTIN » plus bas). Les particuliers sont cochés. Les élus et les agents sont
      décochés. Avec un fournisseur IA en ligne, seules les règles locales s’appliquent au repérage. Relisez alors les noms et masquez-les manuellement. Un avertissement reste affiché jusqu’à la validation.
 3. **Relire** : en jaune, ce qui sera masqué ; en gris, ce qui restera visible. Cochez, décochez, ou sélectionnez un passage
    dans le texte puis cliquez **Masquer la sélection**. Un passage coché est masqué **partout** dans l'acte, objet compris.
@@ -60,8 +60,7 @@ validé. Le même acte, à la même date, donne toujours le même fichier.
   reproduit.
 - Un **PDF scanné** n'est accepté que si la lecture optique (OCR) de l'installation sait le lire ; sinon, déposez la version
   Word ou un PDF texte.
-- Les votes des délibérations ne se saisissent pas encore : les colonnes de votes du fichier national restent vides
-  (elles sont facultatives).
+- Les colonnes de vote du fichier national restent vides pour les champs laissés vides au dépôt.
 - TerritorIA ne dépose rien lui-même sur le site ni sur data.gouv.fr.
 
 ---

@@ -163,12 +163,21 @@ def _verifier_source_publication(acte):
         raise ValueError('Le texte de la source diffère de la fiche. Retirez cette fiche et déposez la version définitive.')
 
 
+def _entree_publication(numero, compte):
+    entree = publication.entree_du_registre(server.DB, numero)
+    if compte['role'] not in ('administrateur', 'referent') and not comptes.projet_de(server.DB, entree['acte_id'], compte['id']):
+        raise LookupError(numero)  # même accès que pour la reprise du Word du registre
+    return entree
+
+
 def _depot_publication(requete, corps, compte):
     q = {k: v[0] for k, v in parse_qs(requete).items()}
     nom = q.get('nom', '')
     extension = Path(nom).suffix.lower()
     if extension not in ('.docx', '.pdf'):
         raise ValueError('Déposez l’acte en Word (.docx) ou en PDF.')
+    type_acte = q.get('type', '')
+    votes = publication.votes_du_depot(q) if type_acte == 'deliberation' else {}
     refus = _place_visiteur(compte, corps) if _visiteur(compte) else None
     if refus:
         return refus
@@ -178,10 +187,10 @@ def _depot_publication(requete, corps, compte):
         paragraphes = _lire_source_publication(source)
         if not paragraphes:
             raise ValueError('Ce PDF est une image : déposez la version Word, ou un PDF texte.')
-        acte = publication.creer(server.DB, server.DATA, type=q.get('type', ''), numero=q.get('numero', ''),
+        acte = publication.creer(server.DB, server.DATA, type=type_acte, numero=q.get('numero', ''),
                                  date_acte=q.get('date_acte', ''), objet=q.get('objet', ''),
                                  paragraphes=_texte_visiteur(compte, paragraphes),
-                                 source='depot', matiere_code=q.get('matiere_code', ''), par=compte['id'],
+                                 source='depot', matiere_code=q.get('matiere_code', ''), votes=votes, par=compte['id'],
                                  visiteurs_a_part=REGLAGES.demonstration, avant_ecriture=_a_l_ecriture(compte))
         publication.ecrire_prive(publication.dossier(server.DATA, acte['id']) / f'source{extension}', corps)
     _noter('publication_ajoutee', acte['id'], 'depot')
@@ -198,9 +207,7 @@ def _publications_post(p, d, compte):
     """Routes JSON de publication ; None si le chemin n'en est pas une."""
     d = d if isinstance(d, dict) else {}
     if p == '/api/publications':
-        entree = publication.entree_du_registre(server.DB, str(d.get('registre', '')))
-        if compte['role'] not in ('administrateur', 'referent') and not comptes.projet_de(server.DB, entree['acte_id'], compte['id']):
-            raise LookupError(entree['numero'])  # même règle que le Word de l'acte : celui qui l'a rédigé
+        entree = _entree_publication(str(d.get('registre', '')), compte)
         acte = publication.creer(server.DB, server.DATA, type=entree['type'], numero=entree['numero'],
                                  date_acte=d.get('date_acte') or entree['attribue_le'][:10], objet=d.get('objet') or entree['objet'],
                                  paragraphes=_texte_visiteur(compte, publication.paragraphes_du_registre(server.DATA, entree['acte_id'])),
@@ -732,6 +739,10 @@ def _get(p, q, compte):
         return _json(200, {'publications': publication.liste(server.DB, proprietaire, REGLAGES.demonstration)})
     if p == '/api/publications/matieres':
         return _json(200, {'matieres': nomenclature.matieres()})
+    if p == '/api/publications/registre':
+        entree = _entree_publication(q.get('numero', [''])[0], compte)
+        votes = publication.votes_du_registre(server.DATA, entree['acte_id']) if entree['type'] == 'deliberation' else {}
+        return _json(200, {cle: entree[cle] for cle in ('numero', 'type', 'objet')} | {'votes': votes})
     m = PUBLICATION.fullmatch(p)
     if m:
         return _json(200, publication.avec_apercu(_publication(compte, m.group(1))))
