@@ -208,6 +208,17 @@ class ArreteTemplateTests(unittest.TestCase):
         self.assertIn('proportionnée',vigilances)
         self.assertIn('signalisation',vigilances)
 
+    def test_une_fourriere_possible_devenue_systematique_est_signalee(self):
+        facts={'contexte':'Interdire le stationnement rue des Lilas le 14 juin 2026. Les véhicules en infraction pourront être mis en fourrière.',
+               'objet':'','destinataires':''}
+        for mesure,signale in (('Les véhicules en infraction à cette mesure sont mis en fourrière.',True),
+                               ('Les véhicules en infraction pourront être mis en fourrière.',False)):
+            with self.subTest(mesure=mesure):
+                content={**self.output,'mesures':['Le stationnement est interdit rue des Lilas le 14 juin 2026.',mesure]}
+                completion={'choices':[{'message':{'content':json.dumps(content)}}]}
+                vigilances=' '.join(arretes.read_completion(completion,facts)['_vigilances'])
+                self.assertEqual('possibilité' in vigilances and 'fourrière' in vigilances,signale,vigilances)
+
     def test_un_acte_hors_police_n_a_ni_sanctions_ni_mise_en_oeuvre_de_voirie(self):
         content={**self.output,'mesures':['Mme Claire Dubois est nommée adjoint administratif territorial stagiaire.']}
         completion={'choices':[{'message':{'content':json.dumps(content)}}]}

@@ -315,6 +315,13 @@ def read_completion(completion, facts):
                 for texte in [facts.get('sanctions', ''), *(article['texte'] for article in articles)]
             ):
                 warnings.append('Vérifier le traitement de la mise en fourrière mentionnée dans la demande.')
+            possible = r'\b(?:pourr\w*|peu(?:t|vent)|possible|eventuellement|le cas echeant)\b'
+            if re.search(possible + r'[^.;]{0,40}' + fourriere, context) and any(
+                re.search(fourriere, simple) and not re.search(possible, simple)
+                for simple in (legal_sources._plain(article['texte']) for article in articles)
+            ):
+                warnings.append('La demande prévoit une possibilité de mise en fourrière ; le projet l’écrit comme une mesure '
+                                'systématique : vérifier la formulation avant signature.')
     else:
         warnings.append('Type d’acte sans trame dédiée (par exemple ressources humaines) : vérifier la structure, les visas et les mentions obligatoires avant toute signature.')
     result.pop('mesures')
