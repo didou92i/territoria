@@ -28,6 +28,7 @@ MESSAGE_CLE_ABSENTE='Clé OpenRouter absente : saisissez-la dans Administration 
 MESSAGE_SANS_SORTIES='Ce modèle ne garantit pas les réponses structurées dont TerritorIA a besoin.'
 MESSAGE_MODELE_A_CHOISIR='Choisissez un modèle de rédaction dans Administration › Intelligence artificielle (liste « Modèles disponibles »).'
 MESSAGE_MODELE_INCONNU='Modèle inconnu du fournisseur : choisissez-en un dans Administration › Intelligence artificielle.'
+MESSAGE_REQUETE_REFUSEE='Le fournisseur IA a refusé la requête.'
 MISTRAL='mistral'
 URL_MISTRAL='https://api.mistral.ai/v1'
 MODELE_MISTRAL='mistral-medium-latest'  # recette d'OpenRouter : mistral-small invente des dates, refusées par les garde-fous des arrêtés
@@ -182,33 +183,33 @@ def _request(config,path,payload=None,timeout=600):
         if len(raw)>4*1024*1024:raise ValueError('Réponse du fournisseur trop volumineuse.')
         value=json.loads(raw)
         if not isinstance(value,dict):raise ValueError('Réponse du fournisseur invalide.')
+        if config.get('provider')==MISTRAL and (value.get('object')=='error' or value.get('error') is not None):
+            raise RuntimeError(MESSAGE_REQUETE_REFUSEE)
         return value
     except HTTPError as exc:
-        try:corps=exc.read(4096) if exc.fp else b''
-        except OSError:corps=b''
-        if exc.code==400 and b'valid model' in corps:raise RuntimeError(MESSAGE_MODELE_INCONNU) from None
+        # Le fournisseur peut répéter une donnée de la requête dans son erreur.
+        # Seuls des messages définis ici remontent à l'interface et à n8n.
+        with exc:
+            if exc.code==400:
+                try:corps=exc.read(4096)
+                except OSError:corps=b''
+                if b'valid model' in corps:raise RuntimeError(MESSAGE_MODELE_INCONNU) from None
         fournisseur=config.get('provider')
-        reason={401:MESSAGE_CLE_MISTRAL_REFUSEE if fournisseur==MISTRAL else 'Clé API refusée.',
-                402:{OPENROUTER:'Crédits OpenRouter épuisés.',MISTRAL:'Crédits ou quota Mistral épuisés.'}.get(fournisseur,'Crédits du fournisseur IA épuisés.'),
-                403:'Accès au modèle refusé.',404:'Adresse ou modèle introuvable.',429:'Limite du fournisseur atteinte.'}.get(exc.code,'Le fournisseur IA a refusé la requête.')
-        raison=_raison_mistral(corps) if fournisseur==MISTRAL and exc.code not in (401,402) else ''
-        raise RuntimeError(f'{reason} Raison donnée par Mistral : {raison}' if raison else reason) from None
+        messages={
+            401: MESSAGE_CLE_MISTRAL_REFUSEE if fournisseur==MISTRAL else 'Clé API refusée.',
+            402: {OPENROUTER:'Crédits OpenRouter épuisés.',MISTRAL:'Crédits ou quota Mistral épuisés.'}.get(fournisseur,'Crédits du fournisseur IA épuisés.'),
+            403: 'Accès au modèle refusé.',
+            404: 'Adresse ou modèle introuvable.',
+            429: 'Limite du fournisseur atteinte.',
+        }
+        if fournisseur==MISTRAL:
+            messages.update({400:'Mistral a refusé la requête. Vérifiez le modèle choisi.',
+                             422:'Mistral ne peut pas traiter le format de la requête.'})
+        raise RuntimeError(messages.get(exc.code,MESSAGE_REQUETE_REFUSEE)) from None
     except (URLError,TimeoutError,OSError):
         raise RuntimeError('Serveur IA injoignable. Vérifiez que le serveur est lancé et que l’adresse est correcte.') from None
     except (json.JSONDecodeError,UnicodeDecodeError):
         raise RuntimeError('Le fournisseur n’a pas renvoyé de JSON valide.') from None
-
-
-def _raison_mistral(corps):
-    """Raison courte d'un refus de Mistral (« message », ou le premier detail[].msg d'une erreur de validation), sans
-    caractère de contrôle et bornée : la première collectivité doit pouvoir lire pourquoi l'API refuse une requête."""
-    try:valeur=json.loads(corps)
-    except (ValueError,UnicodeDecodeError):return ''
-    raison=valeur.get('message',valeur.get('detail')) if isinstance(valeur,dict) else None
-    if isinstance(raison,dict):raison=raison.get('detail',raison.get('message'))
-    if isinstance(raison,list) and raison and isinstance(raison[0],dict):raison=raison[0].get('msg')
-    if not isinstance(raison,str):return ''
-    return ' '.join(''.join(c if c.isprintable() else ' ' for c in raison).split())[:200]
 
 
 GARDE=None  # appelée avant chaque demande à l'IA (web.py : plafond des visiteurs de la démonstration) ; lève pour refuser
