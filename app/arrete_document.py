@@ -31,6 +31,13 @@ def _commune(collectivite, contexte=''):
     return formule+suite[0].lower()+suite[1:],lieu
 
 
+_SIGNATAIRE = re.compile(
+    r"(?i:\b(?:sign[ée]e? par (?:la|le) maire\s*,?\s*|signataire\s*:\s*))"
+    r"((?i:Mme|M\.|Madame|Monsieur)[ \u00a0]+"
+    r"[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ’'-]+(?:[ \u00a0]+[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ’'-]+){1,5})"
+)
+
+
 def assemble(data,generated,legal=None,data_dir=None):
     legal=legal or {};sources=legal.get('sources',[])
     refs={s['article'] for s in sources}
@@ -64,12 +71,15 @@ def assemble(data,generated,legal=None,data_dir=None):
     titre='Projet d’arrêté'
     if commune:
         titre='Arrêté de la maire' if re.match(r'^la maire\b',authority,re.I) else 'Arrêté du maire'
+    signature = 'Signature à apposer par l’autorité compétente'
+    signataires = _SIGNATAIRE.findall(data.get('contexte', ''))
+    signatures = [authority, signataires[-1], signature] if signataires and not data.get('autorite') else []
     return {'title':titre+' n° '+(data.get('numero') or '[à attribuer]'),
             'collectivite':data.get('collectivite') or '[Collectivité à préciser]',
             'objet':data.get('objet') or generated['objet'],'autorite':authority,
             'visas':visas,'considerants':[x.strip() for x in generated['considerant'].split('\n\n') if x.strip()],
             'articles':articles,'lieu_date':data.get('lieu_date') or signature_place,
-            'signature':'Signature à apposer par l’autorité compétente','logo':logo}
+            'signature':signature,'logo':logo, **({'signatures': signatures} if signatures else {})}
 
 
 def document_vierge(data_dir,collectivite,mention='',logo=None):

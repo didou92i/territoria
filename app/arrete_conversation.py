@@ -93,7 +93,7 @@ def is_drafting(question,previous=None,assistant=''):
     if not question:return False
     text=_plain(question)
     if previous and previous.get('kind')=='arrete_clarification':return True
-    modifying=r'\b(modifi\w*|remplac\w*|ajout\w*|retir\w*|corrig\w*|decal\w*|prolong\w*|chang\w*|precis\w*|regroup\w*|reuni\w*|plutot|regenere\w*|refai\w*)\b'
+    modifying=r'\b(modifi\w*|remplac\w*|ajout\w*|retir\w*|retrait|corrig\w*|decal\w*|prolong\w*|chang\w*|precis\w*|regroup\w*|reuni\w*|plutot|regenere\w*|refai\w*)\b'
     if previous and previous.get('kind')=='arrete' and re.search(modifying,text):return True
     # Après un arrêté, une consigne (« Il faut autoriser… et interdire… ») le complète ; une question sur ces mots reste une question.
     complement=r'\b(il\s+faut|autoris\w*|interdi\w*|prevo\w*|prevoi\w*|fix\w*|limit\w*|etend\w*|redui\w*|supprim\w*)\b'

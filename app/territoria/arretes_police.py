@@ -170,6 +170,47 @@ _PASSIF = re.compile(r"(?:\bsignalisation|\bpanneaux?)\b(?P<action>[^;:.!?]{0,16
 _LIBELLE = re.compile(r"(?:ex[ée]cutant|responsable) de la signalisation\s*:\s*([^,;.!?]{1,120})$", re.I)
 
 
+_OPERATION_CIBLE = r"(?:la pose|l[’']entretien|le retrait)"
+_ATTRIBUTION_CIBLEE = re.compile(
+    rf"(?P<operations>{_OPERATION_CIBLE}(?: et {_OPERATION_CIBLE})*)"
+    r"(?P<signalisation> de la signalisation| des panneaux?)?\s+"
+    r"(?P<verbe>(?:est|sont) confi[ée]e?s?|reste(?:nt)?)\s+(?P<liaison>à|aux?)\s+(?P<agent>[^,:;.!?\n]+)",
+    re.I,
+)
+
+
+def _clause_attribution(phrase):
+    phrase = re.sub(r'^un seul changement\s*:\s*', '', phrase.strip(), flags=re.I)
+    clause = _ATTRIBUTION_CIBLEE.fullmatch(phrase)
+    if not clause:
+        return None
+    maintien = clause['verbe'].casefold().startswith('reste')
+    if not maintien and not clause['signalisation']:
+        return None
+    prefixe = {'au': 'le ', 'aux': 'les '}.get(clause['liaison'].casefold(), '')
+    agent = prefixe + clause['agent'].strip()
+    operations = _plain(clause['operations'])
+    return maintien, {nom: agent for nom, motif in _OPERATIONS.items() if re.search(motif, operations)}
+
+
+def revision_signalisation(question: str, precedentes: dict) -> dict:
+    """Reconnaît une consigne limitée à des attributions, sans réinterpréter les autres prescriptions."""
+    changements = {}
+    for phrase in re.split(r'[;.!?\n]', question):
+        if not phrase.strip() or re.fullmatch(r"ne change(?:z)? rien d[’']autre", phrase.strip(), re.I):
+            continue
+        clause = _clause_attribution(phrase)
+        if not clause:
+            return {}
+        maintien, attributions = clause
+        if maintien:
+            if any(_plain(precedentes.get(role, '')) != _plain(agent) for role, agent in attributions.items()):
+                return {}
+        else:
+            changements.update(attributions)
+    return changements
+
+
 def attributions_signalisation(question: str, precedentes: dict | None = None) -> dict:
     """Relève l'acteur explicitement chargé de chaque opération de signalisation."""
     attributions = dict(precedentes or {})
@@ -182,6 +223,10 @@ def attributions_signalisation(question: str, precedentes: dict | None = None) -
                 for cle, agent in list(attributions.items()):
                     if _plain(agent) in simple and re.search(_OPERATIONS[cle], simple):
                         del attributions[cle]
+            continue
+        clause = _clause_attribution(phrase)
+        if clause and not clause[0]:
+            attributions.update(clause[1])
             continue
         libelle = _LIBELLE.search(phrase)
         if libelle:

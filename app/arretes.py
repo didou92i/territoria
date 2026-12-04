@@ -12,7 +12,7 @@ from pathlib import Path
 import corpus_arretes
 import legal_sources
 import branding
-from territoria.arretes_police import attributions_signalisation
+from territoria import arretes_police
 from territoria.deliberations import MESSAGE_REPONSE_INVALIDE, REDACTION_MAX, ReponseInvalide
 
 FIELDS = {
@@ -171,6 +171,41 @@ def prepare(payload, data_dir, model):
         'temperature':0.1,'max_tokens':REDACTION_MAX}}
 
 
+def _mise_en_oeuvre_signalisation(agents):
+    pose = agents.get('pose', 'les services compétents')
+    entretien = ' par ' + agents['entretien'] if 'entretien' in agents else ''
+    retrait = ' par ' + agents['retrait'] if 'retrait' in agents else ''
+    return ('Une signalisation réglementaire matérialisant les prescriptions du présent arrêté sera mise en place '
+            f'aux emplacements concernés par {pose}, avant la prise d’effet de la mesure. Elle sera maintenue{entretien} '
+            f'pendant toute sa durée et retirée{retrait} à son expiration si la mesure est temporaire.')
+
+
+def reviser_signalisation(question, precedent, donnees, data_dir):
+    """Réécrit la seule clause visée pour une attribution explicite dans un arrêté de stationnement."""
+    if precedent.get('kind') != 'arrete' or not precedent.get('document'):
+        return None
+    avant = precedent.get('inputs', {})
+    if avant.get('signalisation') or legal_sources.classify(avant.get('contexte', '')) != 'circulation':
+        return None
+    agents = arretes_police.attributions_signalisation(avant['contexte'])
+    changements = arretes_police.revision_signalisation(question, agents)
+    if not changements:
+        return None
+    document = precedent['document']
+    clause = _mise_en_oeuvre_signalisation(agents)
+    if not any(a['role'] == 'mise_en_oeuvre' and a['texte'] == clause for a in document['articles']):
+        return None
+    articles = [a | {'texte': _mise_en_oeuvre_signalisation(agents | changements)}
+                if a['role'] == 'mise_en_oeuvre' else a for a in document['articles']]
+    titre = document['title']
+    numero = precedent.get('numero')
+    if numero and titre.endswith(' n° ' + numero):
+        titre = titre.removesuffix(numero) + '[à attribuer]'
+    resultat = {k: v for k, v in precedent.items() if k not in ('id', 'download', 'numero', 'kind')}
+    resultat.update(document=document | {'title': titre, 'articles': articles}, articles=articles, inputs=donnees)
+    return _exporter(resultat, data_dir)
+
+
 def read_completion(completion, facts):
     try:
         content = completion['choices'][0]['message']['content']
@@ -259,13 +294,8 @@ def read_completion(completion, facts):
             article['texte']='Il est décidé de '+text[0].lower()+text[1:]
     category=legal_sources.classify(context)
     if category=='circulation':
-        agents=attributions_signalisation(facts.get('contexte',''))
-        pose=agents.get('pose','les services compétents')
-        entretien=' par '+agents['entretien'] if 'entretien' in agents else ''
-        retrait=' par '+agents['retrait'] if 'retrait' in agents else ''
-        implementation=('Une signalisation réglementaire matérialisant les prescriptions du présent arrêté sera mise en place '
-                        f'aux emplacements concernés par {pose}, avant la prise d’effet de la mesure. Elle sera maintenue{entretien} '
-                        f'pendant toute sa durée et retirée{retrait} à son expiration si la mesure est temporaire.')
+        agents = arretes_police.attributions_signalisation(facts.get('contexte', ''))
+        implementation = _mise_en_oeuvre_signalisation(agents)
     else:
         implementation=('Les services compétents de la collectivité prendront les dispositions nécessaires à la mise en œuvre '
                         'de la mesure dans le périmètre et aux périodes définis au présent arrêté, dans le respect de leurs compétences.')
@@ -279,6 +309,12 @@ def read_completion(completion, facts):
         warnings.append('Vérifier que la mesure est nécessaire et proportionnée au motif d’ordre public, et limitée au lieu et à la durée utiles.')
         if category=='circulation':
             warnings.append('Faire poser la signalisation avant la prise d’effet et prévenir les riverains et les services de secours.')
+            fourriere = r'\b(?:mis(?:es?)?|mettre|placement) en fourriere\b'
+            if re.search(fourriere, context) and not any(
+                re.search(fourriere, legal_sources._plain(texte))
+                for texte in [facts.get('sanctions', ''), *(article['texte'] for article in articles)]
+            ):
+                warnings.append('Vérifier le traitement de la mise en fourrière mentionnée dans la demande.')
     else:
         warnings.append('Type d’acte sans trame dédiée (par exemple ressources humaines) : vérifier la structure, les visas et les mentions obligatoires avant toute signature.')
     result.pop('mesures')
@@ -307,16 +343,9 @@ def finish(payload, data_dir, model):
     if submitted.get('template') != prepared['template'] or submitted.get('reference_sha256') != prepared['reference_sha256']:
         raise ValueError('La référence au modèle est invalide.')
     generated = read_completion(payload.get('completion'), prepared['data'])
-    output_dir = Path(data_dir) / 'arretes'
-    output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(output_dir, 0o700)
-    ident = uuid.uuid4().hex
-    path = output_dir / (ident + '.docx')
-    document=create_docx(path, prepared['data'], generated, prepared['legal'], data_dir)
-    os.chmod(path, 0o600)
+    from arrete_document import assemble
+    document = assemble(prepared['data'], generated, prepared['legal'], data_dir)
     result={
-        'id': ident,
-        'download': '/api/arretes/' + ident + '/file',
         'objet': prepared['data']['objet'] or generated['objet'],
         'considerant': generated['considerant'],
         'articles': document['articles'],
@@ -337,6 +366,20 @@ def finish(payload, data_dir, model):
         result['vigilances'].append('Ajoutez le logo de votre collectivité depuis le bouton « Logo et collectivité » de l’écran d’accueil pour l’insérer dans les prochains documents.')
     if not prepared['examples']:
         result['vigilances'].append('Aucun modèle du dossier ne correspond précisément au sujet ; la trame générale doit être adaptée.')
-    saved=output_dir/(ident+'.json')
-    saved.write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8');os.chmod(saved,0o600)
-    return result
+    return _exporter(result, data_dir)
+
+
+def _exporter(resultat, data_dir):
+    from arrete_document import create_word
+    dossier = Path(data_dir) / 'arretes'
+    dossier.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(dossier, 0o700)
+    ident = uuid.uuid4().hex
+    resultat = resultat | {'id': ident, 'download': '/api/arretes/' + ident + '/file'}
+    chemin = dossier / (ident + '.docx')
+    create_word(chemin, resultat['document'], data_dir)
+    os.chmod(chemin, 0o600)
+    fiche = dossier / (ident + '.json')
+    fiche.write_text(json.dumps(resultat, ensure_ascii=False), encoding='utf-8')
+    os.chmod(fiche, 0o600)
+    return resultat

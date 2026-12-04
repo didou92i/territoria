@@ -798,7 +798,7 @@ def chat(payload,utilisateur='',espaces=None):
   if clarification:
    answer=arrete_conversation.sans_repetition(clarification,precedent,data);sources=[];artifact={'kind':'arrete_clarification','inputs':data}
   else:
-   result=draft_arrete(data)
+   result=arretes.reviser_signalisation(question,previous,data,DATA) or draft_arrete(data)
    mesures=[a.get('texte','') for a in result.get('articles',[]) if isinstance(a,dict) and a.get('role')=='mesure']
    if mesures and all(m.startswith(MESURE_A_PRECISER) for m in mesures):
     # Aucune mesure exploitable : on demande la précision plutôt que de livrer un document vide (et on efface son Word).
