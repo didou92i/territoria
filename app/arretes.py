@@ -300,7 +300,11 @@ def read_completion(completion, facts):
     # « pourront être mis en fourrière » ; une tournure que l'on ne sait pas ramener sûrement est signalée plus bas.
     fourriere = r'\b(?:mis(?:es?)?|mettre|placement) en fourriere\b'
     possible = r'\b(?:pourr\w*|peu(?:t|vent)|possible|eventuellement|le cas echeant)\b'
-    if re.search(possible + r'[^.;]{0,40}' + fourriere, context):
+    # Seule une modalité qui porte directement sur la fourrière compte (« pourront être mis en fourrière ») : dans
+    # « pourront faire l'objet d'une amende et seront mis en fourrière », le « pourront » vise l'amende.
+    fourriere_possible = bool(re.search(r'\b(?:pourr\w*|peu(?:t|vent))\s+(?:aussi\s+|egalement\s+)?etre\s+'
+                                        r'(?:mis(?:es?)?|placee?s?)\s+en\s+fourriere\b', context))
+    if fourriere_possible:
         for article in articles:
             if not re.search(possible, legal_sources._plain(article['texte'])):
                 article['texte'] = _FOURRIERE_AFFIRMEE.sub(
@@ -328,7 +332,7 @@ def read_completion(completion, facts):
                 for texte in [facts.get('sanctions', ''), *(article['texte'] for article in articles)]
             ):
                 warnings.append('Vérifier le traitement de la mise en fourrière mentionnée dans la demande.')
-            if re.search(possible + r'[^.;]{0,40}' + fourriere, context) and any(
+            if fourriere_possible and any(
                 re.search(fourriere, simple) and not re.search(possible, simple)
                 for simple in (legal_sources._plain(article['texte']) for article in articles)
             ):

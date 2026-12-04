@@ -232,6 +232,16 @@ class ArreteTemplateTests(unittest.TestCase):
                 arrete_document.create_word(chemin,arrete_document.assemble({**self.input,**facts},resultat))
                 self.assertIn(attendu,[p.text for p in Document(chemin).paragraphs])
 
+    def test_un_pourront_qui_porte_sur_autre_chose_ne_change_pas_la_fourriere(self):
+        facts={'contexte':'Rédiger un arrêté de stationnement rue des Lilas le 14 juin 2026. Les véhicules pourront faire l’objet d’une amende '
+                          'et seront mis en fourrière.','objet':'','destinataires':''}
+        mesure='Les véhicules en infraction seront mis en fourrière.'
+        content={**self.output,'mesures':['Le stationnement est interdit rue des Lilas le 14 juin 2026.',mesure]}
+        completion={'choices':[{'message':{'content':json.dumps(content)}}]}
+        resultat=arretes.read_completion(completion,facts)
+        self.assertIn(mesure,[a['texte'] for a in resultat['articles']])  # formulation générée conservée
+        self.assertNotIn('possibilité',' '.join(resultat['_vigilances']))
+
     def test_un_acte_hors_police_n_a_ni_sanctions_ni_mise_en_oeuvre_de_voirie(self):
         content={**self.output,'mesures':['Mme Claire Dubois est nommée adjoint administratif territorial stagiaire.']}
         completion={'choices':[{'message':{'content':json.dumps(content)}}]}
