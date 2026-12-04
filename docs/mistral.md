@@ -57,10 +57,10 @@ Ensuite, dans **Administration › Intelligence artificielle** :
 En haut de chaque page, « IA en ligne : Mistral » rappelle le choix fait.
 
 Pour vérifier la clé, cliquez sur **Enregistrer et tester** dans le même écran : « Serveur joignable et modèle présent
-dans le catalogue » confirme la clé et le modèle. Sinon, le message dit quoi corriger (« Clé Mistral refusée :
-remplacez-la dans Administration › Intelligence artificielle. », « Crédits ou quota Mistral épuisés. », ou la raison
-donnée par Mistral). Posez ensuite une question sur un document, puis rédigez un arrêté jusqu'au
-fichier Word.
+dans le catalogue » confirme la clé et le modèle. En cas de refus, TerritorIA affiche un message prédéfini,
+par exemple « Crédits ou quota Mistral épuisés. ». Si la clé est refusée, remplacez-la dans
+Administration › Intelligence artificielle. Posez ensuite une question sur un document, puis rédigez un arrêté
+jusqu'au fichier Word.
 
 ## Revenir à l'IA locale
 
