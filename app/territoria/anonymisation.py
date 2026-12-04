@@ -18,6 +18,7 @@ LIBELLES = {'nom': '[nom masqué]', 'adresse': '[adresse masquée]', 'telephone'
 AVERTISSEMENT_IA = 'Les noms n’ont pas été repérés automatiquement : relisez l’acte en entier.'
 ROLES = ('particulier', 'elu', 'agent')
 MORCEAU_IA = 8000  # caractères envoyés par demande à l'IA
+_CIVILITE = r'(?:M\.|Mme\.?|Mlle\.?|Monsieur|Madame|Mademoiselle)'
 
 _MOIS = r'(?:janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre)'
 _VOIE = r'(?i:rue|avenue|av\.|boulevard|bd|place|chemin|allée|allee|impasse|route|quai|cours|square|passage|sentier|voie|résidence|residence|lotissement|hameau)'
@@ -42,6 +43,14 @@ REGLES = (
 _PERSONNE_AVANT = re.compile(r"(?i)(?:demeurant|domicilié|domiciliée|résidant|résidante|habitant|habitante|\bM\.|\bMme\b|monsieur|madame)[^.;:]{0,60}$")
 
 
+# Une personne citée avec sa civilité (« M. Paul Martin », « Mme Martin ») : proposée même si l'IA n'en rend aucune.
+# Décochée quand une fonction l'entoure (« La maire, Mme Anne Martin ») : le nom d'un élu ou d'un agent se publie.
+_PERSONNE_CIVILITE = re.compile(
+    rf"(?<![\w’'-]){_CIVILITE}[ \u00a0]+(?:[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ’'-]+[ \u00a0]+){{0,2}}[A-ZÀ-ÖØ-Þ][\wÀ-ÿ’'-]*(?<![-’'])")
+_FONCTION = re.compile(r"(?i)\b(?:maires?|adjointe?s?|conseill[eè]re?s?|présidente?s?|directeur|directrices?|directeurs"
+                       r"|secrétaires?|agente?s?|élue?s?|rapporteure?s?|policière?s?|policiers?|garde champêtre)\b")
+
+
 class IAIndisponible(Exception):
     """L'IA n'a pas pu repérer les noms : les règles seules s'appliquent, avec un avertissement."""
 
@@ -56,6 +65,10 @@ def regles(texte: str) -> list[dict]:
                 coche = categorie != 'adresse' or bool(_PERSONNE_AVANT.search(bloc[:m.start()]))
                 trouves.append((decalage + m.start(), {'texte': m.group(0).strip(), 'categorie': categorie, 'origine': 'regle',
                                                        'coche': coche}))
+        for m in _PERSONNE_CIVILITE.finditer(bloc):
+            autour = bloc[max(0, m.start() - 30):m.start()] + ' ' + bloc[m.end():m.end() + 30]
+            trouves.append((decalage + m.start(), {'texte': ' '.join(m.group(0).split()), 'categorie': 'nom', 'origine': 'regle',
+                                                   'coche': not _FONCTION.search(autour)}))
         decalage += len(bloc) + 1
     return [p for _, p in sorted(trouves, key=lambda x: x[0])]
 
@@ -70,9 +83,22 @@ def _requete(morceau: str) -> dict:
                 'un élu (maire, adjoint, conseiller), « agent » pour un agent de la collectivité dans ses fonctions, '
                 '« particulier » pour toute autre personne. N’invente aucun nom ; liste vide s’il n’y en a pas. '
                 'Ignore les noms de rues, de lieux, d’entreprises et d’institutions.')
-    return {'messages': [{'role': 'system', 'content': consigne}, {'role': 'user', 'content': morceau}],
+    return {'messages': [{'role': 'system', 'content': consigne}, {'role': 'user', 'content': 'Acte à relire :\n«««\n' + morceau + '\n»»»\n'
+                                                  'Réponds avec la liste des personnes physiques nommées.'}],
             'temperature': 0, 'max_tokens': 2000,
             'response_format': {'type': 'json_schema', 'json_schema': {'name': 'personnes', 'strict': True, 'schema': schema}}}
+
+
+def _libelles_personne(texte: str, nom: str):
+    """Associe un patronyme isolé à sa civilité dans l'acte, y compris quand le modèle ne donne que le patronyme."""
+    mots = nom.split()
+    if len(mots) > 1:
+        yield nom
+    famille = mots[-1]
+    if len(famille) >= 3:
+        motif = rf"(?<![\w’'-]){_CIVILITE}[ \t\u00a0\u202f]+{re.escape(famille)}(?![\w’'‐‑-])"
+        for occurrence in re.finditer(motif, texte, re.IGNORECASE):
+            yield ' '.join(occurrence[0].split())
 
 
 def noms_ia(texte: str, demander: Callable[[dict], dict]) -> list[dict]:
@@ -87,14 +113,13 @@ def noms_ia(texte: str, demander: Callable[[dict], dict]) -> list[dict]:
         for personne in personnes if isinstance(personnes, list) else []:
             nom = ' '.join(personne.get('texte', '').split()) if isinstance(personne, dict) else ''
             role = personne.get('role') if isinstance(personne, dict) else None
-            if len(nom) < 3 or role not in ROLES or nom.lower() in vus or not occurrences(texte, {'texte': nom, 'categorie': 'nom'}):
-                continue  # un nom absent du texte est une invention de l'IA
-            vus.add(nom.lower())
-            passages.append({'texte': nom, 'categorie': 'nom', 'origine': 'ia', 'coche': role == 'particulier'})
-            famille = nom.split()[-1] if len(nom.split()) > 1 else ''
-            if len(famille) >= 3 and famille.lower() not in vus:  # « M. MARTIN » plus bas, après « Jean Martin »
-                vus.add(famille.lower())
-                passages.append({'texte': famille, 'categorie': 'nom', 'origine': 'ia', 'coche': role == 'particulier'})
+            if len(nom) < 3 or role not in ROLES or not occurrences(texte, {'texte': nom, 'categorie': 'nom'}):
+                continue  # une proposition absente de l'acte n'est pas retenue
+            for libelle in _libelles_personne(texte, nom):
+                passage = {'texte': libelle, 'categorie': 'nom', 'origine': 'ia', 'coche': role == 'particulier'}
+                if libelle.casefold() not in vus and occurrences(texte, passage):
+                    vus.add(libelle.casefold())
+                    passages.append(passage)
     return passages
 
 
@@ -107,9 +132,16 @@ def reperer(texte: str, demander: Callable[[dict], dict] | None) -> tuple[list[d
         avertissement = 'Seules les règles locales ont été appliquées. Vérifiez les noms et masquez-les manuellement.'
     else:
         try:
-            proposes = par_regles + noms_ia(texte, demander)
+            par_ia = noms_ia(texte, demander)
         except IAIndisponible:
             avertissement = AVERTISSEMENT_IA
+        else:
+            # Une personne reconnue par l'IA garde sa proposition, qui tient compte du rôle (élu, agent, particulier) :
+            # la proposition de la règle des civilités qui la contient est retirée.
+            # Comparaison en mots entiers, comme le masquage : « M. Martin » ne couvre pas « M. Martinot ».
+            proposes = [p for p in par_regles if not (p['categorie'] == 'nom' and any(
+                occurrences(p['texte'], {'texte': n['texte'], 'categorie': 'nom'}) for n in par_ia))]
+            proposes += par_ia
     uniques, vus = [], set()
     for passage in proposes:
         if passage['texte'].lower() not in vus:
@@ -127,10 +159,16 @@ def _motif(passage: str) -> re.Pattern:
 def _zones(texte: str, passage: dict):
     """Occurrences d'un passage ; un nom d'un seul mot n'est pris qu'avec sa majuscule (« Petit », pas « le petit
     patrimoine »)."""
-    seul_nom = passage.get('categorie') == 'nom' and len(passage.get('texte', '').split()) == 1
-    for m in _motif(passage.get('texte', '')).finditer(texte) if passage.get('texte', '').strip() else []:
-        if not (seul_nom and m.group(0)[:1].islower()):
-            yield m
+    libelle = passage.get('texte', '')
+    nom = passage.get('categorie') == 'nom'
+    seul_nom = nom and len(libelle.split()) == 1
+    avec_civilite = nom and re.match(_CIVILITE + r'\s', libelle, re.IGNORECASE)
+    for m in _motif(libelle).finditer(texte) if libelle.strip() else []:
+        if seul_nom and m[0][:1].islower():
+            continue
+        if avec_civilite and texte[m.end():m.end() + 1] in ('-', '‐', '‑', '’', "'"):
+            continue  # un patronyme abrégé ne doit pas masquer le début d'un autre patronyme
+        yield m
 
 
 def occurrences(texte: str, passage: dict) -> int:

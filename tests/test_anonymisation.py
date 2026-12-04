@@ -69,7 +69,7 @@ class IATests(unittest.TestCase):
 
     def test_ia_nom_absent_ecarte(self):
         demander, _ = ia([{'texte': 'Jean Martin', 'role': 'particulier'}, {'texte': 'Paul Inventé', 'role': 'particulier'}])
-        self.assertEqual([p['texte'] for p in anonymisation.noms_ia(self.TEXTE, demander)], ['Jean Martin', 'Martin'])
+        self.assertEqual([p['texte'] for p in anonymisation.noms_ia(self.TEXTE, demander)], ['Jean Martin'])
 
     def test_ia_elu_decoche(self):
         demander, vus = ia([{'texte': 'Jean Martin', 'role': 'particulier'}, {'texte': 'Claire Dubois', 'role': 'elu'}])
@@ -83,14 +83,67 @@ class IATests(unittest.TestCase):
         def panne(requete):
             raise RuntimeError('Serveur IA injoignable.')
         passages, avertissement = anonymisation.reperer('Tél. 06 12 34 56 78, M. Jean Martin', panne)
-        self.assertEqual([p['categorie'] for p in passages], ['telephone'])
+        # Sans l'IA, la règle des civilités propose encore la personne nommée.
+        self.assertEqual([(p['categorie'], p['texte']) for p in passages], [('telephone', '06 12 34 56 78'), ('nom', 'M. Jean Martin')])
         self.assertEqual(avertissement, 'Les noms n’ont pas été repérés automatiquement : relisez l’acte en entier.')
 
     def test_reperer_dedoublonne(self):
         demander, _ = ia([{'texte': 'Jean Martin', 'role': 'particulier'}, {'texte': 'Jean Martin', 'role': 'particulier'}])
         passages, avertissement = anonymisation.reperer(self.TEXTE, demander)
-        self.assertEqual([p['texte'] for p in passages], ['Jean Martin', 'Martin'])
+        # « M. Jean Martin » de la règle cède la place à « Jean Martin » de l'IA ; Mme Dubois, maire adjointe, reste décochée.
+        self.assertEqual([(p['texte'], p['coche']) for p in passages], [('Jean Martin', True), ('Mme Claire Dubois', False)])
         self.assertIsNone(avertissement)
+
+
+class CivilitesTests(unittest.TestCase):
+    """Recette v0.2.3 : le modèle local peut ne rendre aucun nom ; les personnes citées avec une civilité restent proposées."""
+    TEXTE = ('Achat de rayonnages à Val-Exemplaire. Exemplaire du présent acte pour M. Paul Exemplaire.\n'
+             'M. Exemplaire recevra notification de la présente délibération.\n'
+             'La maire, Mme Anne Fictive.')
+
+    def test_civilites_proposees_meme_si_l_ia_ne_rend_rien(self):
+        demander, _ = ia([])
+        passages, _ = anonymisation.reperer(self.TEXTE, demander)
+        proposes = {p['texte']: p['coche'] for p in passages if p['categorie'] == 'nom'}
+        self.assertEqual(proposes, {'M. Paul Exemplaire': True, 'M. Exemplaire': True, 'Mme Anne Fictive': False})
+        coches = [p for p in passages if p['coche']]
+        masque = anonymisation.masquer(self.TEXTE, coches) if hasattr(anonymisation, 'masquer') else None
+        if masque is not None:
+            self.assertIn('Val-Exemplaire', masque)
+            self.assertIn('Exemplaire du présent acte', masque)
+            self.assertNotIn('Paul Exemplaire', masque)
+            self.assertNotIn('M. Exemplaire', masque)
+
+    def test_la_personne_reconnue_par_l_ia_garde_son_role(self):
+        demander, _ = ia([{'texte': 'Paul Exemplaire', 'role': 'particulier'}, {'texte': 'Anne Fictive', 'role': 'elu'}])
+        passages, _ = anonymisation.reperer(self.TEXTE, demander)
+        self.assertEqual({p['texte']: p['coche'] for p in passages if p['categorie'] == 'nom'},
+                         {'Paul Exemplaire': True, 'M. Exemplaire': True, 'Anne Fictive': False})
+        texte = anonymisation.masquer(self.TEXTE, [p for p in passages if p['coche']])
+        self.assertIn('Val-Exemplaire', texte)
+        self.assertIn('Exemplaire du présent acte', texte)
+        self.assertIn('Anne Fictive', texte)
+
+    def test_une_agente_reste_visible_avec_ou_sans_ia(self):
+        texte = 'L’agente municipale Mme Élise Des-Ormes a présenté le dossier.'
+        for reponse, attendu in (([{'texte': 'Élise Des-Ormes', 'role': 'agent'}], {'Élise Des-Ormes': False}),
+                                 ([], {'Mme Élise Des-Ormes': False})):
+            with self.subTest(ia=bool(reponse)):
+                demander, _ = ia(reponse)
+                passages, _ = anonymisation.reperer(texte, demander)
+                self.assertEqual({p['texte']: p['coche'] for p in passages}, attendu)  # une seule décision par personne
+                self.assertEqual(anonymisation.masquer(texte, [p for p in passages if p['coche']]), texte)
+
+    def test_martin_et_martinot_restent_deux_personnes(self):
+        texte = 'M. Martin recevra notification.\nM. Martinot recevra aussi notification.'
+        demander, _ = ia([{'texte': 'Martin', 'role': 'particulier'}])
+        passages, _ = anonymisation.reperer(texte, demander)
+        self.assertEqual({p['texte']: p['coche'] for p in passages}, {'M. Martin': True, 'M. Martinot': True})
+        self.assertNotIn('Martin', anonymisation.masquer(texte, [p for p in passages if p['coche']]))
+
+    def test_l_acte_est_balise_dans_la_demande(self):
+        message = anonymisation._requete('Acte fictif.')['messages'][1]['content']
+        self.assertIn('«««\nActe fictif.\n»»»', message)
 
 
 class MasquerTests(unittest.TestCase):
@@ -128,7 +181,7 @@ class RelectureFinaleTests(unittest.TestCase):
         # I10 : l'adresse qui fait l'objet d'un arrêté de police reste visible par défaut.
         proposes = {p['texte']: p['coche'] for p in anonymisation.regles(
             'Le stationnement est interdit au droit du 4 rue de la République. Vu la demande de Mme Durand, demeurant 12 rue des Lilas.')}
-        self.assertEqual(proposes, {'4 rue de la République': False, '12 rue des Lilas': True})
+        self.assertEqual(proposes, {'4 rue de la République': False, 'Mme Durand': True, '12 rue des Lilas': True})
 
     def test_masquage_par_mots_entiers(self):
         # I1 : « Martin » ne coupe ni « Martine » ni « Martinez », « Mai » ne masque pas le mois.

@@ -16,7 +16,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import anonymisation, nomenclature
+from . import anonymisation, deliberations_seance, nomenclature
 from .base.connexion import ouvrir
 
 STATUTS = ('a_relire', 'valide', 'publie')
@@ -25,6 +25,7 @@ SOURCES = ('registre', 'depot')
 CATEGORIES = ('nom', 'adresse', 'telephone', 'courriel', 'naissance', 'nir', 'iban', 'immatriculation', 'manuel')
 ORIGINES = ('regle', 'ia', 'manuel')
 VOTES = ('effectif', 'reel', 'pour', 'contre', 'abstention')
+_MENTIONS_VOTES = dict(zip(VOTES, ('exercice', 'votants', 'pour', 'contre', 'abstentions')))
 MESSAGE_PUBLIE = 'Cet acte est publié : il ne se modifie plus.'
 MESSAGE_RETIRE = 'Cet acte a été retiré de la publication : il ne se modifie plus.'
 MOTIF_MAX = 300
@@ -201,6 +202,36 @@ def entree_du_registre(base: Path, numero: str) -> dict:
     if not ligne:
         raise LookupError(numero)
     return dict(ligne)
+
+
+def votes_du_registre(donnees_dir: Path, ident: str) -> dict:
+    """Relit les nombres du projet numéroté, qui sont à confirmer sur le Word signé."""
+    if not _ACTE.fullmatch(ident):
+        return {}
+    try:
+        fiche = json.loads((Path(donnees_dir) / 'arretes' / (ident + '.json')).read_text(encoding='utf-8'))
+        document = fiche['document']
+        texte = '\n'.join([*document.get('preambule', []), document.get('vote', '')])
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return {}
+    mentions = deliberations_seance.relever(texte)
+    return {cle: mentions[mention] for cle, mention in _MENTIONS_VOTES.items() if mention in mentions}
+
+
+def votes_du_depot(champs: dict) -> dict:
+    """Valide les cinq champs facultatifs du formulaire de dépôt du document signé."""
+    votes = {}
+    for cle in VOTES:
+        valeur = champs.get('vote_' + cle, '')
+        if valeur == '':
+            continue
+        if not re.fullmatch(r'[0-9]+', valeur):
+            raise ValueError('Les votes doivent être des nombres entiers à partir de zéro.')
+        votes[cle] = int(valeur)
+    erreur = deliberations_seance.incoherence({_MENTIONS_VOTES[cle]: nombre for cle, nombre in votes.items()})
+    if erreur:
+        raise ValueError(erreur)
+    return votes
 
 
 def _date(valeur) -> str:
@@ -387,6 +418,28 @@ def enregistrer_reperage(base: Path, ident: str, passages: list[dict], avertisse
     return _enregistrer_relecture(base, ident, passages, revision, (_maintenant(), avertissement or ''))
 
 
+MESSAGE_NOMS_HERITES = ('Cette fiche garde des noms de famille seuls proposés par un repérage antérieur à la version 0.2.3 '
+                        '(« {noms} ») : ils masqueraient aussi des mots du texte administratif ou des noms de lieux. Relancez '
+                        '« Repérer les données personnelles », puis relisez l’acte et masquez à la main les passages qui '
+                        'désignent une personne.')
+AVERTISSEMENT_NOMS_HERITES = ('Les noms de famille seuls proposés par un repérage antérieur ont été retirés : relisez l’acte et '
+                              'masquez à la main ceux qui désignent une personne.')
+
+
+def nom_seul_herite(passage: dict) -> bool:
+    """Patronyme isolé proposé par l'IA avant la version 0.2.3. Le repérage actuel ne propose un patronyme qu'avec sa
+    civilité (« M. Martin ») ; un nom seul masquerait aussi « Martin » en début de phrase ou dans un nom de lieu."""
+    return (passage.get('categorie') == 'nom' and passage.get('origine') == 'ia'
+            and len(str(passage.get('texte', '')).split()) == 1)
+
+
+def refuser_noms_herites(acte: dict) -> None:
+    """Une fiche non publiée qui garde un tel choix coché doit être relue de nouveau avant validation ou dossier."""
+    noms = [p['texte'] for p in acte['passages'] if p.get('coche') and nom_seul_herite(p)]
+    if noms:
+        raise ValueError(MESSAGE_NOMS_HERITES.format(noms=', '.join(noms)))
+
+
 def valider(base: Path, donnees_dir: Path, ident: str, par: str, revision: int) -> dict:
     """Vérifie la fiche relue et engage la validation seulement si cette même révision est toujours en vigueur."""
     acte = lire(base, donnees_dir, ident)
@@ -394,6 +447,7 @@ def valider(base: Path, donnees_dir: Path, ident: str, par: str, revision: int) 
     verifier_revision(acte, revision)
     if not acte['repere_le']:
         raise ValueError('Lancez d’abord le repérage des données personnelles.')
+    refuser_noms_herites(acte)
     verifier_version(acte['objet'], acte['paragraphes'], fiche_existante=True)
     blocs = [acte['objet']] + acte['paragraphes']
     for passage in acte['passages']:

@@ -67,3 +67,32 @@ class InterfacePublicationTests(unittest.TestCase):
             for texte in [pdf, dossier.read('index.html').decode(), dossier.read('deliberations.csv').decode()]:
                 self.assertNotIn('Kalune Testive', texte)
                 self.assertIn('[donnée masquée]', texte)
+
+    def test_export_preserve_le_lieu_et_le_nom_commun_en_masquant_le_particulier(self):
+        api = parcours.PublicationWebTests('test_parcours_complet_referent')
+        self.addCleanup(api.doCleanups)
+        api.setUp()
+        objet = 'Exemplaire du présent acte pour M. Paul Exemplaire à Val-Exemplaire'
+        corps = ('M. Exemplaire sera informé. Un exemplaire sera transmis. '
+                 'Exemplaire du présent acte conservé à Val-Exemplaire.')
+        statut, acte = api.deposer(api.referent, parcours.docx(corps), objet=objet, numero='D-08')
+        self.assertEqual(statut, 201)
+        chemin = '/api/publications/' + acte['id']
+        with parcours.ia_qui_trouve('Paul Exemplaire'):
+            self.assertEqual(api.appel('POST', chemin + '/reperer', {}, api.referent)[0], 200)
+        relecture = api.appel('GET', chemin, jeton=api.referent)[1]
+        zones = relecture['zones_relecture']
+        masques = [[bloc[a:b] for a, b, coche in zone if coche] for bloc, zone in zip((objet, corps), zones)]
+        self.assertEqual(masques, [['Paul Exemplaire'], ['M. Exemplaire']])
+        self.assertEqual(api.appel('POST', chemin + '/valider', {}, api.referent)[0], 200)
+        statut, contenu = api.appel('POST', '/api/publications/dossier',
+                                    {'ids': [acte['id']], 'date': parcours.aujourdhui()}, api.referent)
+        self.assertEqual(statut, 200)
+        with zipfile.ZipFile(io.BytesIO(contenu)) as dossier:
+            pdf = PdfReader(io.BytesIO(dossier.read('D-08.pdf'))).pages[0].extract_text()
+            self.assertIn('Un exemplaire sera transmis.', pdf)
+            for resultat in (pdf, dossier.read('index.html').decode(), dossier.read('deliberations.csv').decode()):
+                self.assertIn('Exemplaire du présent acte', resultat)
+                self.assertIn('Val-Exemplaire', resultat)
+                self.assertNotIn('Paul Exemplaire', resultat)
+                self.assertNotIn('M. Exemplaire', resultat)

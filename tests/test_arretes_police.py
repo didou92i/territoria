@@ -268,5 +268,46 @@ class ConversationTests(Base):
         self.assertNotIn('decisions_du_projet_precedent', json.loads(requete['messages'][1]['content']))
 
 
+class SignalisationCibleeTests(unittest.TestCase):
+    """Consignes de suivi qui confient une opération de signalisation (recette v0.2.3)."""
+    PRECEDENTES = dict.fromkeys(('pose', 'entretien', 'retrait'), 'les services techniques municipaux')
+
+    def test_imperatif_confie_le_retrait(self):
+        consigne = ('Confiez le retrait de la signalisation à l’entreprise Voirie Exemple SARL. '
+                    'La pose et l’entretien restent aux services techniques municipaux.')
+        self.assertEqual(po.revision_signalisation(consigne, self.PRECEDENTES), {'retrait': 'l’entreprise Voirie Exemple SARL'})
+        self.assertFalse(po.consigne_mixte(consigne))
+
+    def test_consigne_nominale_non_mixte(self):
+        consigne = ('Un seul changement : le retrait de la signalisation est confié à l’entreprise Voirie Exemple SARL. '
+                    'La pose et l’entretien restent aux services techniques municipaux. Ne change rien d’autre.')
+        self.assertEqual(po.revision_signalisation(consigne, self.PRECEDENTES), {'retrait': 'l’entreprise Voirie Exemple SARL'})
+        self.assertFalse(po.consigne_mixte(consigne))
+
+    def test_attribution_suivie_d_une_autre_modification(self):
+        consigne = 'Le retrait de la signalisation est confié à l’entreprise Voirie Exemple SARL et décalez le début à 9 h.'
+        self.assertTrue(po.consigne_mixte(consigne))
+        self.assertEqual(po.revision_signalisation(consigne, self.PRECEDENTES), {})  # pas de révision ciblée partielle
+        agents = po.attributions_signalisation(consigne, self.PRECEDENTES)
+        self.assertEqual(agents['retrait'], 'l’entreprise Voirie Exemple SARL')  # l'horaire ne se mêle pas au nom
+        self.assertEqual((agents['pose'], agents['entretien']), ('les services techniques municipaux',) * 2)
+
+    def test_deux_phrases_dont_une_autre_modification(self):
+        consigne = 'Le retrait de la signalisation est confié à l’entreprise Voirie Exemple SARL. Décalez le début à 9 h.'
+        self.assertTrue(po.consigne_mixte(consigne))
+        self.assertEqual(po.revision_signalisation(consigne, self.PRECEDENTES), {})
+
+    def test_nom_propre_en_ez_apres_et_n_est_pas_une_consigne(self):
+        consigne = 'Le retrait de la signalisation est confié à l’entreprise Durand et Perez SARL.'
+        self.assertFalse(po.consigne_mixte(consigne))
+        self.assertEqual(po.revision_signalisation(consigne, self.PRECEDENTES), {'retrait': 'l’entreprise Durand et Perez SARL'})
+        self.assertEqual(po.attributions_signalisation(consigne, self.PRECEDENTES)['retrait'], 'l’entreprise Durand et Perez SARL')
+
+    def test_nom_d_entreprise_avec_et_conserve(self):
+        consigne = 'Le retrait de la signalisation est confié à l’entreprise Durand et Fils.'
+        self.assertEqual(po.revision_signalisation(consigne, self.PRECEDENTES), {'retrait': 'l’entreprise Durand et Fils'})
+        self.assertFalse(po.consigne_mixte(consigne))
+
+
 if __name__ == '__main__':
     unittest.main()

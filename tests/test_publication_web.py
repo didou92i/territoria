@@ -186,6 +186,82 @@ class PublicationWebTests(ClientPublication):
         statut, _ = self.deposer(self.referent, docx('Le projet — non signé en annexe [1] — est remplacé.', 'Signé le 14 octobre 2026.'), numero=numero, type='arrete')
         self.assertEqual(statut, 201)
 
+    def test_reprise_du_registre_et_votes_du_word_signe_dans_le_csv(self):
+        import csv
+
+        ident = 'b' * 32
+        numero = registre.attribuer(server.DB, ident, 'deliberation', 'Délibération de recette')
+        dossier_actes = server.DATA / 'arretes'
+        dossier_actes.mkdir(exist_ok=True)
+        projet = {'document': {'preambule': ['Membres en exercice : 15 · Présents : 11 · Pouvoirs : 1 · Votants : 12'],
+                               'vote': 'Après en avoir délibéré, par 8 voix pour, 3 voix contre et 1 abstention,'}}
+        (dossier_actes / f'{ident}.json').write_text(json.dumps(projet), encoding='utf-8')
+        requete = '/api/publications/registre?numero=' + numero
+        self.assertEqual(self.appel('GET', requete, jeton=self.agent)[0], 404)
+        statut, entree = self.appel('GET', requete, jeton=self.referent)
+        self.assertEqual(statut, 200, entree)
+        votes = {'effectif': 15, 'reel': 12, 'pour': 8, 'contre': 3, 'abstention': 1}
+        self.assertEqual((entree['numero'], entree['objet'], entree['votes']), (numero, 'Délibération de recette', votes))
+        self.assertEqual(set(entree), {'numero', 'type', 'objet', 'votes'})
+        champs = {f'vote_{cle}': n for cle, n in votes.items()}
+        for identifiant, donnees in ((numero, champs), ('D-sans-vote', {}), ('D-zero', {'vote_contre': '0'})):
+            statut, acte = self.deposer(self.referent, docx('Délibération définitive.'), numero=identifiant, **donnees)
+            self.assertEqual(statut, 201, acte)
+            chemin = '/api/publications/' + acte['id']
+            with ia_qui_trouve():
+                self.assertEqual(self.appel('POST', chemin + '/reperer', {}, self.referent)[0], 200)
+            self.assertEqual(self.appel('POST', chemin + '/valider', {}, self.referent)[0], 200)
+        selection = self.appel('GET', '/api/publications', jeton=self.referent)[1]['publications']
+        statut, contenu = self.appel('POST', '/api/publications/dossier',
+                                    {'ids': [a['id'] for a in selection], 'date': aujourdhui()}, self.referent)
+        self.assertEqual(statut, 200)
+        with zipfile.ZipFile(io.BytesIO(contenu)) as zip_actes:
+            csv_actes = {ligne['DELIB_ID']: ligne for ligne in csv.DictReader(
+                io.StringIO(zip_actes.read('deliberations.csv').decode()))}
+        self.assertEqual([csv_actes[numero]['VOTE_' + cle.upper()] for cle in votes], ['15', '12', '8', '3', '1'])
+        self.assertEqual([csv_actes['D-sans-vote']['VOTE_' + cle.upper()] for cle in votes], [''] * 5)
+        self.assertEqual(csv_actes['D-zero']['VOTE_CONTRE'], '0')
+        self.assertEqual(self.deposer(self.referent, docx('Délibération.'), numero='D-invalide', vote_pour=-1)[0], 400)
+
+    def test_nom_seul_herite_impose_une_nouvelle_relecture(self):
+        from territoria import publication
+        from pypdf import PdfReader
+
+        texte = ('M. Paul Exemplaire, demeurant rue du Moulin à Val-Exemplaire, demande une autorisation.',
+                 'Exemplaire du présent acte est adressé au demandeur.')
+        statut, acte = self.deposer(self.referent, docx(*texte), numero='D-herite')
+        self.assertEqual(statut, 201, acte)
+        chemin = '/api/publications/' + acte['id']
+        with ia_qui_trouve('Paul Exemplaire'):
+            self.assertEqual(self.appel('POST', chemin + '/reperer', {}, self.referent)[0], 200)
+        fiche = self.appel('GET', chemin, jeton=self.referent)[1]
+        herite = {'texte': 'Exemplaire', 'categorie': 'nom', 'origine': 'ia', 'coche': True}  # repérage d'avant la v0.2.3
+        publication.enregistrer_passages(server.DB, acte['id'], fiche['passages'] + [herite], fiche['revision'])
+        statut, refus = self.appel('POST', chemin + '/valider', {}, self.referent)
+        self.assertEqual(statut, 400)
+        self.assertIn('Exemplaire', refus['error'])
+        self.assertIn('Repérer les données personnelles', refus['error'])
+        # Une fiche déjà validée avec un choix hérité n'entre pas non plus dans un dossier sans nouvelle relecture.
+        with server.db() as c:
+            c.execute("UPDATE publications SET statut='valide' WHERE id=?", (acte['id'],))
+        statut, refus = self.appel('POST', '/api/publications/dossier', {'ids': [acte['id']], 'date': aujourdhui()}, self.referent)
+        self.assertEqual(statut, 400)
+        self.assertIn('Exemplaire', refus['error'])
+        with ia_qui_trouve('Paul Exemplaire'):
+            statut, reperage = self.appel('POST', chemin + '/reperer', {}, self.referent)
+        self.assertEqual(statut, 200)
+        self.assertNotIn('Exemplaire', [p['texte'] for p in reperage['passages']])
+        self.assertIn('relisez', reperage['avertissement'])
+        self.assertEqual(self.appel('POST', chemin + '/valider', {}, self.referent)[0], 200)
+        statut, contenu = self.appel('POST', '/api/publications/dossier', {'ids': [acte['id']], 'date': aujourdhui()}, self.referent)
+        self.assertEqual(statut, 200)
+        with zipfile.ZipFile(io.BytesIO(contenu)) as zip_actes:
+            pdf = next(n for n in zip_actes.namelist() if n.endswith('.pdf'))
+            texte_pdf = ' '.join(p.extract_text() for p in PdfReader(io.BytesIO(zip_actes.read(pdf))).pages)
+        self.assertNotIn('Paul Exemplaire', texte_pdf)
+        self.assertIn('Val-Exemplaire', texte_pdf)
+        self.assertIn('Exemplaire du présent acte', texte_pdf)
+
     def test_depot_refuse_chaque_indice_explicite_de_projet(self):
         fichiers = (docx('Vu la demande du [à compléter].'), docx('Fait le [date de signature].'),
                     docx('Le Maire, [nom et signature]'), docx('DÉCIDE', entete='PROJET — NON SIGNÉ'))
