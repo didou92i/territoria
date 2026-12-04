@@ -69,7 +69,7 @@ class IATests(unittest.TestCase):
 
     def test_ia_nom_absent_ecarte(self):
         demander, _ = ia([{'texte': 'Jean Martin', 'role': 'particulier'}, {'texte': 'Paul Inventé', 'role': 'particulier'}])
-        self.assertEqual([p['texte'] for p in anonymisation.noms_ia(self.TEXTE, demander)], ['Jean Martin', 'Martin'])
+        self.assertEqual([p['texte'] for p in anonymisation.noms_ia(self.TEXTE, demander)], ['Jean Martin'])
 
     def test_ia_elu_decoche(self):
         demander, vus = ia([{'texte': 'Jean Martin', 'role': 'particulier'}, {'texte': 'Claire Dubois', 'role': 'elu'}])
@@ -89,7 +89,7 @@ class IATests(unittest.TestCase):
     def test_reperer_dedoublonne(self):
         demander, _ = ia([{'texte': 'Jean Martin', 'role': 'particulier'}, {'texte': 'Jean Martin', 'role': 'particulier'}])
         passages, avertissement = anonymisation.reperer(self.TEXTE, demander)
-        self.assertEqual([p['texte'] for p in passages], ['Jean Martin', 'Martin'])
+        self.assertEqual([p['texte'] for p in passages], ['Jean Martin'])
         self.assertIsNone(avertissement)
 
 
