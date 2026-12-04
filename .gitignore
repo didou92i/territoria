@@ -7,14 +7,26 @@ app/public/21st-components.js
 territoria-donnees/
 # Secrets, réglages locaux, bases et journaux : jamais dans le dépôt, même posés là par erreur.
 .env
+.env.*
 *.env
+*.env.*
 secrets/
+n8n-admin.txt
+sauvegarde.motdepasse
+**/configuration/ia.json
+**/configuration/.ia.tmp
+**/configuration/connecteurs.json
+**/configuration/.connecteurs.tmp
 *.pem
 *.key
 *.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
 *.db
+*.db-*
 *.tsv1
+.territoria-*.tsv1.*.tmp
 *.log
 # Fichiers que le système crée tout seul dans un dossier ouvert (Finder, Explorateur, partages) : ils ne doivent pas
 # bloquer install/mettre-a-jour.sh, qui refuse de démarrer sur un dépôt modifié.
