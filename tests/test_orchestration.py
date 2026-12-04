@@ -130,6 +130,37 @@ class OrchestrationInterneTests(Base):
         self.assertTrue(any('mise en fourrière' in v for v in avant['vigilances']))
         modele.assert_called_once()
 
+    def test_consigne_mixte_demande_deux_messages_puis_imperatif_applique(self):
+        import demo
+
+        demo.installer(server.DATA)
+        mesure = 'Le stationnement est interdit rue des Tilleuls du 7 décembre 2026 à 8 h au 9 décembre 2026 à 18 h.'
+        demande = ('Rédige un arrêté temporaire pour la commune de Val-des-Ormes. ' + mesure
+                   + ' Les services techniques municipaux posent, entretiennent et retirent la signalisation.')
+        sortie = {'objet': 'Stationnement rue des Tilleuls', 'considerants': ['Considérant les travaux annoncés,'],
+                  'mesures': [mesure]}
+        completion = {'choices': [{'message': {'content': json.dumps(sortie)}}]}
+        charge = {'assistant': 'arrete', 'mode': 'libre'}
+        with patch.object(llm_backend, 'chat', return_value=completion) as modele:
+            premier = self.appel('POST', '/api/chat', charge | {'question': demande})[1]
+            statut, mixte = self.appel('POST', '/api/chat', charge | {
+                'conversation': premier['conversation'],
+                'question': 'Le retrait de la signalisation est confié à l’entreprise Voirie Exemple SARL et décalez le début à 9 h.'})
+            self.assertEqual(statut, 200, mixte)
+            self.assertEqual(mixte['artifact']['kind'], 'question_arrete')
+            self.assertIn('deux messages', mixte['answer'])
+            statut, suivant = self.appel('POST', '/api/chat', charge | {
+                'conversation': premier['conversation'],
+                'question': 'Confiez le retrait de la signalisation à l’entreprise Voirie Exemple SARL. '
+                            'La pose et l’entretien restent aux services techniques municipaux.'})
+            self.assertEqual(statut, 200, suivant)
+        clause_avant, clause_apres = [next(a['texte'] for a in r['artifact']['document']['articles'] if a['role'] == 'mise_en_oeuvre')
+                                      for r in (premier, suivant)]
+        self.assertEqual(clause_apres, clause_avant.replace('retirée par les services techniques municipaux',
+                                                            'retirée par l’entreprise Voirie Exemple SARL'))
+        self.assertNotIn('9 h', clause_apres)
+        modele.assert_called_once()  # ni la consigne mixte ni la révision ciblée ne relancent la rédaction
+
     def test_arrete_refuse_cause_affichee(self):
         arretes = server.arretes
         with patch.object(arretes, 'verify_reference'), patch.object(arretes, 'clean_input', return_value={}), \

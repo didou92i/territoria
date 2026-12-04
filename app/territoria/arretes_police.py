@@ -171,38 +171,77 @@ _LIBELLE = re.compile(r"(?:ex[ée]cutant|responsable) de la signalisation\s*:\s*
 
 
 _OPERATION_CIBLE = r"(?:la pose|l[’']entretien|le retrait)"
+_OPERATIONS_CIBLEES = rf"(?P<operations>{_OPERATION_CIBLE}(?: et {_OPERATION_CIBLE})*)"
 _ATTRIBUTION_CIBLEE = re.compile(
-    rf"(?P<operations>{_OPERATION_CIBLE}(?: et {_OPERATION_CIBLE})*)"
-    r"(?P<signalisation> de la signalisation| des panneaux?)?\s+"
+    _OPERATIONS_CIBLEES + r"(?P<signalisation> de la signalisation| des panneaux?)?\s+"
     r"(?P<verbe>(?:est|sont) confi[ée]e?s?|reste(?:nt)?)\s+(?P<liaison>à|aux?)\s+(?P<agent>[^,:;.!?\n]+)",
     re.I,
 )
+# La même attribution à l'impératif : « Confiez le retrait de la signalisation à l'entreprise… ».
+_ATTRIBUTION_IMPERATIVE = re.compile(
+    r"(?:confiez|confier|attribuez|attribuer)\s+" + _OPERATIONS_CIBLEES
+    + r"(?P<signalisation> de la signalisation| des panneaux?)?\s+(?P<liaison>à|aux?)\s+(?P<agent>[^,:;.!?\n]+)",
+    re.I,
+)
+# Une autre consigne enchaînée après l'acteur (« … SARL et décalez le début à 9 h ») ne fait pas partie de son nom.
+# Liste fermée de verbes de modification, en minuscules : un nom propre (« Durand et Perez SARL ») reste entier.
+_VERBES_CONSIGNE = (r"d[ée]cal|modifi|chang|remplac|ajout|retir|supprim|prolong|avanc|report|pr[ée]cis|indiqu|mett|pass"
+                    r"|fix|[ée]tend|r[ée]dui|limit|autoris|interdi|annul|rectifi|corrig")
+_SUITE_CONSIGNE = re.compile(
+    rf"\s+(?:et|puis)\s+(?=(?-i:(?:{_VERBES_CONSIGNE})[a-zà-ÿ]*)\b)", re.I)
+_SANS_CHANGEMENT = re.compile(r"ne change(?:z)? rien d[’']autre", re.I)
 
 
 def _clause_attribution(phrase):
+    """(maintien, attributions, suite) d'une phrase qui confie ou maintient des opérations de signalisation ; `suite` est
+    une autre consigne enchaînée dans la même phrase. None si la phrase n'est pas une attribution ciblée."""
     phrase = re.sub(r'^un seul changement\s*:\s*', '', phrase.strip(), flags=re.I)
-    clause = _ATTRIBUTION_CIBLEE.fullmatch(phrase)
+    clause = _ATTRIBUTION_CIBLEE.fullmatch(phrase) or _ATTRIBUTION_IMPERATIVE.fullmatch(phrase)
     if not clause:
         return None
-    maintien = clause['verbe'].casefold().startswith('reste')
+    maintien = (clause.groupdict().get('verbe') or '').casefold().startswith('reste')
     if not maintien and not clause['signalisation']:
         return None
     prefixe = {'au': 'le ', 'aux': 'les '}.get(clause['liaison'].casefold(), '')
-    agent = prefixe + clause['agent'].strip()
+    acteur, *suite = _SUITE_CONSIGNE.split(clause['agent'], maxsplit=1)
+    agent = prefixe + acteur.strip()
     operations = _plain(clause['operations'])
-    return maintien, {nom: agent for nom, motif in _OPERATIONS.items() if re.search(motif, operations)}
+    return maintien, {nom: agent for nom, motif in _OPERATIONS.items() if re.search(motif, operations)}, ''.join(suite).strip()
+
+
+MESSAGE_CONSIGNE_MIXTE = ('Votre message confie une opération de signalisation et demande aussi une autre modification. '
+                          'Pour que chacune soit appliquée exactement, envoyez-les en deux messages : d’abord la '
+                          'signalisation (par exemple « Le retrait de la signalisation est confié à … »), puis l’autre '
+                          'changement. Le projet n’a pas été modifié.')
+
+
+def consigne_mixte(question: str) -> bool:
+    """Vrai si le message confie une opération de signalisation et demande aussi une autre modification : chacune doit
+    alors arriver dans son propre message, pour que le nom de l'acteur et les autres données restent distincts."""
+    attribution = autre = False
+    for phrase in re.split(r'[;.!?\n]', question):
+        if not phrase.strip() or _SANS_CHANGEMENT.fullmatch(phrase.strip()):
+            continue
+        clause = _clause_attribution(phrase)
+        if clause is None:
+            autre = True
+            continue
+        maintien, _, suite = clause
+        attribution = attribution or not maintien
+        autre = autre or bool(suite)
+    return attribution and autre
 
 
 def revision_signalisation(question: str, precedentes: dict) -> dict:
     """Reconnaît une consigne limitée à des attributions, sans réinterpréter les autres prescriptions."""
     changements = {}
     for phrase in re.split(r'[;.!?\n]', question):
-        if not phrase.strip() or re.fullmatch(r"ne change(?:z)? rien d[’']autre", phrase.strip(), re.I):
+        if not phrase.strip() or _SANS_CHANGEMENT.fullmatch(phrase.strip()):
             continue
         clause = _clause_attribution(phrase)
-        if not clause:
+        if not clause or clause[2]:
             return {}
-        maintien, attributions = clause
+        maintien, attributions, _ = clause
         if maintien:
             if any(_plain(precedentes.get(role, '')) != _plain(agent) for role, agent in attributions.items()):
                 return {}

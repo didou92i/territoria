@@ -27,6 +27,9 @@ Dans **Administration › Collectivité** (administrateur) :
    - avec un modèle local configuré, les noms de personnes présents dans l'acte, y compris les patronymes employés
      avec une civilité (« M. MARTIN » plus bas). Les particuliers sont cochés. Les élus et les agents sont
      décochés. Avec un fournisseur IA en ligne, seules les règles locales s’appliquent au repérage. Relisez alors les noms et masquez-les manuellement. Un avertissement reste affiché jusqu’à la validation.
+   - une fiche repérée avant la version 0.2.3 peut garder un nom de famille seul proposé par l'IA : elle doit être
+     repérée et relue de nouveau avant sa validation ou son entrée dans un dossier. Les actes déjà publiés ne
+     changent pas.
 3. **Relire** : en jaune, ce qui sera masqué ; en gris, ce qui restera visible. Cochez, décochez, ou sélectionnez un passage
    dans le texte puis cliquez **Masquer la sélection**. Un passage coché est masqué **partout** dans l'acte, objet compris.
    **Lisez l'acte en entier** : l'IA peut oublier un nom.

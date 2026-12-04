@@ -798,6 +798,10 @@ def chat(payload,utilisateur='',espaces=None):
   if clarification:
    answer=arrete_conversation.sans_repetition(clarification,precedent,data);sources=[];artifact={'kind':'arrete_clarification','inputs':data}
   else:
+   if previous.get('kind')=='arrete' and previous.get('document') and arretes_police.consigne_mixte(question):
+    # Une attribution de signalisation et une autre modification dans le même message : on les fait séparer plutôt que
+    # de mêler le nom de l'acteur aux autres données. Le projet reste celui du message précédent.
+    return save_chat(conv,question,arretes_police.MESSAGE_CONSIGNE_MIXTE,[],mode,space,aid,{'kind':'question_arrete','message_projet':projet_id},False,utilisateur)
    result=arretes.reviser_signalisation(question,previous,data,DATA) or draft_arrete(data)
    mesures=[a.get('texte','') for a in result.get('articles',[]) if isinstance(a,dict) and a.get('role')=='mesure']
    if mesures and all(m.startswith(MESURE_A_PRECISER) for m in mesures):

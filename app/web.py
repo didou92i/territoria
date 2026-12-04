@@ -225,6 +225,8 @@ def _publications_post(p, d, compte):
             return _json(403, {'error': MESSAGE_VALIDATION})
         if any(a['statut'] != 'valide' for a in actes):
             raise ValueError('Seul un acte validé entre dans un dossier de publication.')
+        for acte in actes:  # validé avant la version 0.2.3 avec un nom seul : nouvelle relecture (les actes publiés restent tels quels)
+            publication.refuser_noms_herites(acte)
         revisions = d.get('revisions')
         for acte in actes:
             publication.verifier_revision(acte, revisions.get(acte['id']) if isinstance(revisions, dict) else None)
@@ -248,8 +250,10 @@ def _publications_post(p, d, compte):
         texte = '\n'.join([acte['objet']] + acte['paragraphes'])
         modele_local = _demander_ia if llm_backend.read(server.DATA)['provider'] == llm_backend.PROVIDER else None
         proposes, avertissement = anonymisation.reperer(texte, modele_local)
-        # Un nouveau repérage ajoute des propositions aux choix déjà relus.
-        precedents = acte['passages']
+        # Un nouveau repérage ajoute des propositions aux choix déjà relus, sauf les noms seuls d'un repérage antérieur.
+        precedents = [p for p in acte['passages'] if not publication.nom_seul_herite(p)]
+        if len(precedents) < len(acte['passages']):
+            avertissement = ' '.join(filter(None, (avertissement, publication.AVERTISSEMENT_NOMS_HERITES)))
         deja_relus = {p['texte'].casefold() for p in precedents}
         nouveaux = [p for p in proposes if p['texte'].casefold() not in deja_relus]
         acte = publication.enregistrer_reperage(server.DB, ident, precedents + nouveaux, avertissement, d.get('revision'))

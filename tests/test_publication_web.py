@@ -223,6 +223,45 @@ class PublicationWebTests(ClientPublication):
         self.assertEqual(csv_actes['D-zero']['VOTE_CONTRE'], '0')
         self.assertEqual(self.deposer(self.referent, docx('Délibération.'), numero='D-invalide', vote_pour=-1)[0], 400)
 
+    def test_nom_seul_herite_impose_une_nouvelle_relecture(self):
+        from territoria import publication
+        from pypdf import PdfReader
+
+        texte = ('M. Paul Exemplaire, demeurant rue du Moulin à Val-Exemplaire, demande une autorisation.',
+                 'Exemplaire du présent acte est adressé au demandeur.')
+        statut, acte = self.deposer(self.referent, docx(*texte), numero='D-herite')
+        self.assertEqual(statut, 201, acte)
+        chemin = '/api/publications/' + acte['id']
+        with ia_qui_trouve('Paul Exemplaire'):
+            self.assertEqual(self.appel('POST', chemin + '/reperer', {}, self.referent)[0], 200)
+        fiche = self.appel('GET', chemin, jeton=self.referent)[1]
+        herite = {'texte': 'Exemplaire', 'categorie': 'nom', 'origine': 'ia', 'coche': True}  # repérage d'avant la v0.2.3
+        publication.enregistrer_passages(server.DB, acte['id'], fiche['passages'] + [herite], fiche['revision'])
+        statut, refus = self.appel('POST', chemin + '/valider', {}, self.referent)
+        self.assertEqual(statut, 400)
+        self.assertIn('Exemplaire', refus['error'])
+        self.assertIn('Repérer les données personnelles', refus['error'])
+        # Une fiche déjà validée avec un choix hérité n'entre pas non plus dans un dossier sans nouvelle relecture.
+        with server.db() as c:
+            c.execute("UPDATE publications SET statut='valide' WHERE id=?", (acte['id'],))
+        statut, refus = self.appel('POST', '/api/publications/dossier', {'ids': [acte['id']], 'date': aujourdhui()}, self.referent)
+        self.assertEqual(statut, 400)
+        self.assertIn('Exemplaire', refus['error'])
+        with ia_qui_trouve('Paul Exemplaire'):
+            statut, reperage = self.appel('POST', chemin + '/reperer', {}, self.referent)
+        self.assertEqual(statut, 200)
+        self.assertNotIn('Exemplaire', [p['texte'] for p in reperage['passages']])
+        self.assertIn('relisez', reperage['avertissement'])
+        self.assertEqual(self.appel('POST', chemin + '/valider', {}, self.referent)[0], 200)
+        statut, contenu = self.appel('POST', '/api/publications/dossier', {'ids': [acte['id']], 'date': aujourdhui()}, self.referent)
+        self.assertEqual(statut, 200)
+        with zipfile.ZipFile(io.BytesIO(contenu)) as zip_actes:
+            pdf = next(n for n in zip_actes.namelist() if n.endswith('.pdf'))
+            texte_pdf = ' '.join(p.extract_text() for p in PdfReader(io.BytesIO(zip_actes.read(pdf))).pages)
+        self.assertNotIn('Paul Exemplaire', texte_pdf)
+        self.assertIn('Val-Exemplaire', texte_pdf)
+        self.assertIn('Exemplaire du présent acte', texte_pdf)
+
     def test_depot_refuse_chaque_indice_explicite_de_projet(self):
         fichiers = (docx('Vu la demande du [à compléter].'), docx('Fait le [date de signature].'),
                     docx('Le Maire, [nom et signature]'), docx('DÉCIDE', entete='PROJET — NON SIGNÉ'))
