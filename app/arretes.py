@@ -206,6 +206,10 @@ def reviser_signalisation(question, precedent, donnees, data_dir):
     return _exporter(resultat, data_dir)
 
 
+_FOURRIERE_AFFIRMEE = re.compile(r"\b(?P<aux>sont|seront|est|sera)\s+(?P<participe>mis|mise|mises|placée?s?|placés)\s+en\s+fourrière\b",
+                                 re.I)
+
+
 def read_completion(completion, facts):
     try:
         content = completion['choices'][0]['message']['content']
@@ -292,6 +296,16 @@ def read_completion(completion, facts):
             article['texte']='Il est décidé d’'+text[0].lower()+text[1:]
         elif re.match(r'^(reglementer|réglementer|prevoir|prévoir|mettre|assurer)\b',text,re.IGNORECASE):
             article['texte']='Il est décidé de '+text[0].lower()+text[1:]
+    # Une mise en fourrière demandée comme une possibilité reste une possibilité : « sont mis en fourrière » redevient
+    # « pourront être mis en fourrière » ; une tournure que l'on ne sait pas ramener sûrement est signalée plus bas.
+    fourriere = r'\b(?:mis(?:es?)?|mettre|placement) en fourriere\b'
+    possible = r'\b(?:pourr\w*|peu(?:t|vent)|possible|eventuellement|le cas echeant)\b'
+    if re.search(possible + r'[^.;]{0,40}' + fourriere, context):
+        for article in articles:
+            if not re.search(possible, legal_sources._plain(article['texte'])):
+                article['texte'] = _FOURRIERE_AFFIRMEE.sub(
+                    lambda m: ('pourra' if m['aux'].casefold() in ('est', 'sera') else 'pourront') + ' être ' + m['participe'] + ' en fourrière',
+                    article['texte'])
     category=legal_sources.classify(context)
     if category=='circulation':
         agents = arretes_police.attributions_signalisation(facts.get('contexte', ''))
@@ -309,13 +323,11 @@ def read_completion(completion, facts):
         warnings.append('Vérifier que la mesure est nécessaire et proportionnée au motif d’ordre public, et limitée au lieu et à la durée utiles.')
         if category=='circulation':
             warnings.append('Faire poser la signalisation avant la prise d’effet et prévenir les riverains et les services de secours.')
-            fourriere = r'\b(?:mis(?:es?)?|mettre|placement) en fourriere\b'
             if re.search(fourriere, context) and not any(
                 re.search(fourriere, legal_sources._plain(texte))
                 for texte in [facts.get('sanctions', ''), *(article['texte'] for article in articles)]
             ):
                 warnings.append('Vérifier le traitement de la mise en fourrière mentionnée dans la demande.')
-            possible = r'\b(?:pourr\w*|peu(?:t|vent)|possible|eventuellement|le cas echeant)\b'
             if re.search(possible + r'[^.;]{0,40}' + fourriere, context) and any(
                 re.search(fourriere, simple) and not re.search(possible, simple)
                 for simple in (legal_sources._plain(article['texte']) for article in articles)

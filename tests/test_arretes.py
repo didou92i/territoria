@@ -208,16 +208,29 @@ class ArreteTemplateTests(unittest.TestCase):
         self.assertIn('proportionnée',vigilances)
         self.assertIn('signalisation',vigilances)
 
-    def test_une_fourriere_possible_devenue_systematique_est_signalee(self):
+    def test_une_fourriere_possible_reste_une_possibilite_dans_l_article_et_le_word(self):
+        import arrete_document
+        from docx import Document
         facts={'contexte':'Interdire le stationnement rue des Lilas le 14 juin 2026. Les véhicules en infraction pourront être mis en fourrière.',
                'objet':'','destinataires':''}
-        for mesure,signale in (('Les véhicules en infraction à cette mesure sont mis en fourrière.',True),
-                               ('Les véhicules en infraction pourront être mis en fourrière.',False)):
+        cas=(('Les véhicules en infraction à cette mesure sont mis en fourrière.',
+              'Les véhicules en infraction à cette mesure pourront être mis en fourrière.',False),
+             ('Les véhicules en infraction seront mis en fourrière.','Les véhicules en infraction pourront être mis en fourrière.',False),
+             ('Tout véhicule en infraction est mis en fourrière.','Tout véhicule en infraction pourra être mis en fourrière.',False),
+             ('Les véhicules en infraction pourront être mis en fourrière.','Les véhicules en infraction pourront être mis en fourrière.',False),
+             # Tournure que la réécriture ne sait pas ramener sûrement à une possibilité : elle reste, et elle est signalée.
+             ('Les véhicules en infraction font l’objet d’une mise en fourrière.','Les véhicules en infraction font l’objet d’une mise en fourrière.',True))
+        for mesure,attendu,signale in cas:
             with self.subTest(mesure=mesure):
                 content={**self.output,'mesures':['Le stationnement est interdit rue des Lilas le 14 juin 2026.',mesure]}
                 completion={'choices':[{'message':{'content':json.dumps(content)}}]}
-                vigilances=' '.join(arretes.read_completion(completion,facts)['_vigilances'])
+                resultat=arretes.read_completion(completion,facts)
+                self.assertIn(attendu,[a['texte'] for a in resultat['articles']])
+                vigilances=' '.join(resultat['_vigilances'])
                 self.assertEqual('possibilité' in vigilances and 'fourrière' in vigilances,signale,vigilances)
+                chemin=self.root/'fourriere.docx'
+                arrete_document.create_word(chemin,arrete_document.assemble({**self.input,**facts},resultat))
+                self.assertIn(attendu,[p.text for p in Document(chemin).paragraphs])
 
     def test_un_acte_hors_police_n_a_ni_sanctions_ni_mise_en_oeuvre_de_voirie(self):
         content={**self.output,'mesures':['Mme Claire Dubois est nommée adjoint administratif territorial stagiaire.']}
