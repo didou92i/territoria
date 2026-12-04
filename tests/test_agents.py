@@ -103,6 +103,13 @@ class SourcesDeReferenceTests(unittest.TestCase):
 
 
 class GitignoreTests(unittest.TestCase):
+    def test_les_secrets_de_territoria_sont_ignores_a_toute_profondeur(self):
+        for prefixe in ('', 'app/public/'):
+            for nom in ('.env.local', '.env.production', 'secrets/piste.txt', 'configuration/ia.json',
+                        'configuration/connecteurs.json', 'sauvegarde.tsv1', 'pilote.sqlite-wal'):
+                with self.subTest(chemin=prefixe + nom):
+                    self.assertEqual(git('check-ignore', '--no-index', '-q', prefixe + nom).returncode, 0)
+
     def test_les_dossiers_d_etat_des_editeurs_et_assistants_sont_ignores(self):
         for chemin in IGNORES:
             with self.subTest(chemin=chemin):

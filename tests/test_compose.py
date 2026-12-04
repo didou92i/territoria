@@ -468,8 +468,10 @@ class FichiersDeConstructionTests(unittest.TestCase):
         self.assertIn('skip_install_trust', self.caddyfile)
 
     def test_dockerignore_exclut_donnees_et_secrets_de_travail(self):
-        for motif in ('.git', '.venv', '.superpowers', 'territoria-donnees', 'app/frontend/node_modules', '**/__pycache__'):
-            self.assertIn(motif, self.dockerignore)
+        for motif in ('.git', '.venv', '.superpowers', '**/territoria-donnees', 'app/frontend/node_modules', '**/__pycache__',
+                      '**/.env.*', '**/secrets', '**/configuration/ia.json', '**/configuration/connecteurs.json', '**/*.tsv1'):
+            with self.subTest(motif=motif):
+                self.assertIn(motif, self.dockerignore)
 
 
 if __name__ == '__main__':

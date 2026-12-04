@@ -371,14 +371,26 @@ class MistralTests(unittest.TestCase):
   reseau,_=self.reseau(HTTPError(llm.URL_MISTRAL,code,'Refus',{},io.BytesIO(json.dumps(corps).encode())))
   with reseau,self.assertRaises(RuntimeError) as erreur:self.demande()
   return str(erreur.exception)
- def test_refus_422_donne_la_raison_de_mistral(self):
-  # Relecture finale (I4) : la première collectivité doit lire pourquoi l'API réelle refuse une requête.
-  corps={'object':'error','message':{'detail':[{'type':'extra_forbidden','loc':['body','x'],'msg':'Extra inputs are not permitted'}]}}
-  self.assertEqual(self.refus(422,corps),'Le fournisseur IA a refusé la requête. Raison donnée par Mistral : Extra inputs are not permitted')
- def test_refus_400_raison_nettoyee_et_bornee(self):
-  message=self.refus(400,{'object':'error','message':'Schéma\nrefusé '+'x'*500})
-  self.assertTrue(message.startswith('Le fournisseur IA a refusé la requête. Raison donnée par Mistral : Schéma refusé x'))
-  self.assertNotIn('\n',message);self.assertLess(len(message),300)
+ def test_erreurs_mistral_ne_reproduisent_aucun_texte_du_fournisseur(self):
+  texte='MARQUEUR-FICTIF : contenu de la requête'
+  cas=[
+   (400,{'message':texte},'Mistral a refusé la requête. Vérifiez le modèle choisi.'),
+   (422,{'message':{'detail':[{'msg':texte}]}},'Mistral ne peut pas traiter le format de la requête.'),
+   (403,{'message':texte},'Accès au modèle refusé.'),
+   (429,{'detail':[{'msg':texte}]},'Limite du fournisseur atteinte.'),
+   (503,{'message':texte},'Le fournisseur IA a refusé la requête.'),
+   (400,{'message':texte+' is not a valid model ID'},llm.MESSAGE_MODELE_INCONNU),
+  ]
+  for code,corps,attendu in cas:
+   with self.subTest(code=code,attendu=attendu):
+    self.assertEqual(self.refus(code,corps),attendu)
+ def test_erreur_mistral_dans_un_json_http_200(self):
+  for corps in ({'object':'error','message':'MARQUEUR-FICTIF'},
+                {'error':{'message':'MARQUEUR-FICTIF'}}):
+   with self.subTest(corps=corps):
+    reseau,_=self.reseau(corps)
+    with reseau,self.assertRaises(RuntimeError) as erreur:self.demande()
+    self.assertEqual(str(erreur.exception),'Le fournisseur IA a refusé la requête.')
  def test_quota_epuise_402(self):
   reseau,_=self.reseau(HTTPError(llm.URL_MISTRAL,402,'Payment Required',{},None))
   with reseau,self.assertRaises(RuntimeError) as erreur:self.demande()
