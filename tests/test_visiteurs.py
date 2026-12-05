@@ -4,7 +4,9 @@
 import contextlib
 import io
 import json
+import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import unittest
@@ -589,6 +591,14 @@ class AvertissementsTests(Base):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, bandeau)
         self.assertIn("$('#bandeau-fournisseur').textContent", script)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js requis pour les gestionnaires du navigateur')
+    def test_accueil_visiteur_et_identite_en_lecture_dans_le_navigateur(self):
+        # L'essai sans compte avant le formulaire de connexion ; « Logo et collectivité » sans formulaire hors administration.
+        racine = Path(__file__).resolve().parents[1]
+        run = subprocess.run(['node', '--test', 'app/frontend/tests/accueil.test.cjs'], cwd=racine,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == '__main__':
